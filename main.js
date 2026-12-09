@@ -1,4 +1,4 @@
-    // ========== PWA 配置 ==========
+﻿    // ========== PWA 配置 ==========
     // 紧急通道：在地址后面加 ?fresh=1 打开，会注销 Service Worker、清空全部缓存后重载。
     // 用来解决"更新被旧缓存卡死、怎么重开都是旧版本"的情况（数据在 localStorage/IndexedDB，
     // 不会因为清缓存而丢失，但为稳妥仍建议先导出一份备份）。
@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v124';
+    const APP_VERSION = 'v125';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -102,12 +102,14 @@
     //     #19 NOW 锌 50mg 单粒即超上限，移出每日清单（记录保留，可一键恢复）
     // v11：（预留）
     // v12：错开时段——#11 精氨酸→睡前、#18 阿育吠陀→下午、#20 X5→午餐后，
-    //     避免与 #17 他达拉非（早）及彼此的药理作用叠加；SUPPLEMENT_RESLOT_IDS 强制覆盖旧时段
+    //     避免与 #17 他达拉非（早）及彼此的药理作用叠加
     // v13：全部在服项写入具体钟点（8:00 他达拉非 / 8:30 早餐组 / 12:00 X5 / 12:30 睾酮促进剂 /
     //     15:00 阿育吠陀 / 19:00 护肝 / 19:30 晚餐组 / 21:00 锌镁 / 21:30 精氨酸）
     // v14：锌总量收口——#10 改为隔天（B 日），与 #5 的奇数日错开，任何一天的元素锌都不超过 26mg；
     //     #20 X5 统一到午餐后 12:30；其余钟点沿用 v13
-    const SUPPLEMENT_LIST_VERSION = 14;
+    // v15：修时段错位——迁移时 timeSlot 与 time 一起跟随清单（不再保留旧存档的时段），
+    //     解决"卡片排在中午、备注却写晚餐后 19:30"的问题
+    const SUPPLEMENT_LIST_VERSION = 15;
     // 身体记录里"测量值"字段名。必须在这里声明：bodyRecordHasData() 会在启动时
     // （validateAndRepairData）被调用，若此常量声明在 `let data = loadData();` 之后
     // 就会踩暂时性死区，导致整个应用启动报错。
@@ -115,9 +117,6 @@
     // 处方药类项目的 id（不要再依赖 "id >= 16" 这种范围判断，
     // 否则以后往清单里加普通补剂会被误当成处方药）
     const MED_SUPPLEMENT_IDS = [16, 17, 18];
-    // v12 起被强制错开时段的项目：老用户的 timeSlot 会被迁移逻辑覆盖成新时段，
-    // 防止旧存档里残留的"早晨/午餐"时段让相互作用错开方案失效
-    const SUPPLEMENT_RESLOT_IDS = [11, 18, 20];
     // 本次启动是否做过了补剂清单迁移（用于静默保存，不触发"数据异常"告警）
     let supplementsMigrated = false;
 
@@ -770,17 +769,15 @@
           const keptCycleStop = cur.cycleStopDays;
           const userSetActive = cur.activeUserEdited === true;
           const userSetCycle = cur.cycleUserEdited === true;
-          // 保留用户自己设置的时段（如果有）
-          const keptTimeSlot = cur.timeSlot;
           // 用目标定义的展示字段覆盖（深拷贝，避免共享引用）
           Object.keys(t).forEach(k => {
             const v = t[k];
             cur[k] = (v && typeof v === 'object') ? JSON.parse(JSON.stringify(v)) : v;
           });
-          // 再还原用户数据
-          if (keptTimeSlot) cur.timeSlot = keptTimeSlot;
-          // 相互作用错开项：强制覆盖为新时段（用户自行改的时段也必须让位，安全优先）
-          if (SUPPLEMENT_RESLOT_IDS.indexOf(t.id) !== -1) cur.timeSlot = t.timeSlot;
+          // 时段和钟点必须一起跟着清单走。
+          // 以前这里保留了旧存档的 timeSlot，但 time（"晚餐后 19:30"）又会被目标覆盖，
+          // 结果卡片排在「中午」而备注写着 19:30（v124 及以前的老存档都会这样）。
+          cur.timeSlot = t.timeSlot;
           cur.records = keptRecords;
           if (keptStock !== undefined) cur.stock = keptStock;
           if (keptStockTotal !== undefined) cur.stockTotal = keptStockTotal;
