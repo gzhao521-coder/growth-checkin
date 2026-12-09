@@ -1,4 +1,4 @@
-const CACHE_NAME = 'growth-checkin-v123';
+const CACHE_NAME = 'growth-checkin-v124';
 const APP_SHELL = [
   './',
   './index.html',
