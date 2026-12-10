@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v125';
+    const APP_VERSION = 'v126';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -4276,6 +4276,16 @@
       return dates.length ? dates[dates.length - 1] : '';
     }
 
+    // 同一时段内按钟点排序用的键：取 time 里第一个 "H:MM"（兼容全角冒号）。
+    // 没写具体钟点的（"按需""已移出每日轮换"）排到最后，保持原有相对顺序。
+    function supplementTimeSortKey(item) {
+      const m = /(\d{1,2})[:：](\d{2})/.exec(String((item && item.time) || ''));
+      if (!m) return 24 * 60 + 1;
+      const h = Math.min(23, parseInt(m[1], 10));
+      const min = Math.min(59, parseInt(m[2], 10));
+      return h * 60 + min;
+    }
+
     function renderSupplementsModule(container) {
       const mod = data.modules.supplements;
       const items = mod.items || [];
@@ -4301,6 +4311,11 @@
         const slot = item.timeSlot || 'noon';
         if (!grouped[slot]) grouped[slot] = [];
         grouped[slot].push(item);
+      });
+      // 组内按钟点从早到晚：同一时段里 8:00 的他达拉非排在 8:30 的早餐组前面。
+      // sort 是稳定的，钟点相同时保持清单原有顺序。
+      Object.keys(grouped).forEach(k => {
+        grouped[k].sort((a, b) => supplementTimeSortKey(a) - supplementTimeSortKey(b));
       });
 
       let groupsHtml = '';
