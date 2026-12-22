@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v137';
+    const APP_VERSION = 'v138';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -5660,6 +5660,229 @@
       `;
     }
 
+    // ========== 检验指标与健康报告（v138）==========
+    const BODY_LAB_DEFS = [
+      { key: 'vitD', label: '25(OH)D', unit: 'ng/mL', low: 30, high: 100, ref: '30–100' },
+      { key: 'zinc', label: '血清锌', unit: 'µmol/L', low: 11, high: 24, ref: '11–24' },
+      { key: 'copper', label: '血清铜', unit: 'µmol/L', low: 11, high: 22, ref: '11–22' },
+      { key: 'ferritin', label: '铁蛋白', unit: 'ng/mL', low: 30, high: 400, ref: '30–400' },
+      { key: 'testosterone', label: '总睾酮', unit: 'nmol/L', low: 10, high: 35, ref: '10–35' },
+      { key: 'shbg', label: 'SHBG', unit: 'nmol/L', low: 10, high: 57, ref: '10–57' },
+      { key: 'alt', label: 'ALT', unit: 'U/L', low: 0, high: 40, ref: '0–40' },
+      { key: 'ast', label: 'AST', unit: 'U/L', low: 0, high: 40, ref: '0–40' },
+      { key: 'ggt', label: 'GGT', unit: 'U/L', low: 0, high: 60, ref: '0–60' },
+      { key: 'tc', label: '总胆固醇', unit: 'mmol/L', low: null, high: 5.2, ref: '<5.2' },
+      { key: 'ldl', label: 'LDL-C', unit: 'mmol/L', low: null, high: 3.4, ref: '<3.4' },
+      { key: 'hdl', label: 'HDL-C', unit: 'mmol/L', low: 1.0, high: null, ref: '>1.0' },
+      { key: 'tg', label: '甘油三酯', unit: 'mmol/L', low: null, high: 1.7, ref: '<1.7' },
+      { key: 'glucose', label: '空腹血糖', unit: 'mmol/L', low: 3.9, high: 6.1, ref: '3.9–6.1' },
+      { key: 'hba1c', label: '糖化血红蛋白', unit: '%', low: 4.0, high: 6.0, ref: '4.0–6.0' },
+      { key: 'creatinine', label: '肌酐', unit: 'µmol/L', low: 57, high: 97, ref: '57–97' },
+      { key: 'psa', label: 'PSA', unit: 'ng/mL', low: null, high: 4.0, ref: '<4.0' },
+      { key: 'uric', label: '尿酸', unit: 'µmol/L', low: 208, high: 428, ref: '208–428' },
+      { key: 'hscrp', label: '超敏C反应蛋白', unit: 'mg/L', low: null, high: 1.0, ref: '<1.0' },
+      { key: 'hcy', label: '同型半胱氨酸', unit: 'µmol/L', low: null, high: 15, ref: '<15' }
+    ];
+    let labEditId = null;
+
+    function getLabRecords() {
+      return (data.modules.body && Array.isArray(data.modules.body.labs)) ? data.modules.body.labs : [];
+    }
+
+    function labStatus(def, value) {
+      if (!def || typeof value !== 'number' || isNaN(value)) return '';
+      if (def.low != null && value < def.low) return '偏低';
+      if (def.high != null && value > def.high) return '偏高';
+      return '正常';
+    }
+
+    function labRecordSummary(r) {
+      return BODY_LAB_DEFS.filter(d => r.values && typeof r.values[d.key] === 'number')
+        .map(d => d.label + ' ' + r.values[d.key] + ' ' + d.unit).join(' · ');
+    }
+
+    function renderLabSectionHtml() {
+      const labs = getLabRecords().slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.id - a.id);
+      const rows = BODY_LAB_DEFS.map(def => {
+        const pts = labs.filter(r => r.values && typeof r.values[def.key] === 'number');
+        if (!pts.length) return '';
+        const rec = pts[0];
+        const v = rec.values[def.key];
+        const st = labStatus(def, v);
+        const prev = pts[1] ? pts[1].values[def.key] : null;
+        const delta = prev !== null ? Math.round((v - prev) * 100) / 100 : null;
+        const bad = st === '偏高' || st === '偏低';
+        return `<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px dashed var(--card-border,#ffffff22);font-size:12px">
+          <span><b>${escapeHtml(def.label)}</b> <span style="color:var(--text2)">参考 ${def.ref}</span></span>
+          <span style="text-align:right"><b style="color:${bad ? 'var(--accent3,#ffd740)' : 'var(--primary)'}">${v}</b> ${def.unit}
+            <span style="color:var(--text2)">${String(rec.date).slice(5)}</span>
+            ${bad ? ` <span style="color:var(--accent3,#ffd740)">${st}</span>` : ''}
+            ${delta !== null ? ` <span style="color:var(--text2)">(${delta > 0 ? '+' : ''}${delta})</span>` : ''}
+          </span>
+        </div>`;
+      }).filter(Boolean).join('');
+      const trendBlocks = BODY_LAB_DEFS.map(def => {
+        const pts = labs.filter(r => r.values && typeof r.values[def.key] === 'number')
+          .map(r => ({ date: r.date, value: r.values[def.key] })).reverse();
+        if (pts.length < 2) return '';
+        return renderNumericTrendHtml('🧪 ' + def.label, ' ' + def.unit, pts);
+      }).filter(Boolean).join('');
+      const list = labs.map(r => `<div class="body-record-card">
+        <div class="body-record-head"><span class="body-record-date">📅 ${r.date}</span>
+          <div class="body-record-actions">
+            <button class="body-record-btn" onclick="openLabModal(${r.id})" title="编辑">✏️</button>
+            <button class="body-record-btn del" onclick="deleteLabRecord(${r.id})" title="删除">×</button>
+          </div>
+        </div>
+        <div class="body-record-content">${escapeHtml(labRecordSummary(r))}</div>
+        ${r.note ? `<div class="body-record-content" style="color:var(--text2);font-size:12px">${escapeHtml(r.note)}</div>` : ''}
+      </div>`).join('');
+      return `
+        <div class="body-lab-section">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:16px 0 8px">
+            <div style="font-weight:700;font-size:13px">🧪 检验指标</div>
+            <button class="supplement-tag-chip" onclick="openLabModal()">＋ 记录化验单</button>
+            <button class="supplement-tag-chip" onclick="exportHealthReport()">📤 导出健康报告</button>
+          </div>
+          ${labs.length === 0 ? '<div style="font-size:12px;color:var(--text2);padding:4px 0">还没有化验记录。点「＋ 记录化验单」填 25(OH)D、锌、肝功、血脂、睾酮等。</div>'
+            : `<div style="background:var(--card);border-radius:12px;padding:4px 12px 8px">${rows}</div>
+               ${trendBlocks ? `<div class="body-trend-grid">${trendBlocks}</div>` : ''}
+               <div style="font-size:12px;color:var(--text2);margin:8px 0 4px">最近化验单</div>${list}`}
+        </div>`;
+    }
+
+    function openLabModal(id) {
+      const rec = id ? getLabRecords().find(r => r.id === id) : null;
+      labEditId = rec ? rec.id : null;
+      document.getElementById('labModalTitle').textContent = rec ? '✏️ 编辑化验指标' : '🧪 记录化验指标';
+      document.getElementById('labDate').value = rec ? rec.date : getTodayStr();
+      document.getElementById('labNote').value = rec ? (rec.note || '') : '';
+      document.getElementById('labFields').innerHTML = BODY_LAB_DEFS.map(def => {
+        const val = rec && rec.values && typeof rec.values[def.key] === 'number' ? rec.values[def.key] : '';
+        return `<div class="fund-form-row"><label>${escapeHtml(def.label)} <small style="color:var(--text2);font-weight:400">(${def.unit}) · 参考 ${def.ref}</small></label>
+          <input type="number" step="any" class="fund-form-input" id="lab_${def.key}" value="${val}" placeholder="留空 = 未查"></div>`;
+      }).join('');
+      document.getElementById('labOverlay').classList.add('show');
+    }
+
+    function closeLabModal(e) {
+      if (e && e.target !== document.getElementById('labOverlay')) return;
+      document.getElementById('labOverlay').classList.remove('show');
+      labEditId = null;
+    }
+
+    function saveLabRecord() {
+      const date = document.getElementById('labDate').value;
+      if (!date) { alert('请选择化验日期'); return; }
+      const values = {};
+      let count = 0;
+      for (const def of BODY_LAB_DEFS) {
+        const el = document.getElementById('lab_' + def.key);
+        const raw = el ? String(el.value).trim() : '';
+        if (raw === '') continue;
+        const v = Number(raw);
+        if (!isFinite(v)) { alert(def.label + ' 的数值无效'); return; }
+        values[def.key] = v;
+        count++;
+      }
+      if (!count) { alert('至少填一项化验值'); return; }
+      const note = String(document.getElementById('labNote').value || '').trim().slice(0, 100);
+      const labs = getLabRecords().slice();
+      if (!data.modules.body) data.modules.body = { records: [] };
+      if (labEditId) {
+        const i = labs.findIndex(r => r.id === labEditId);
+        if (i >= 0) labs[i] = Object.assign({}, labs[i], { date: date, values: values, note: note });
+      } else {
+        labs.push({ id: Date.now(), date: date, values: values, note: note });
+      }
+      data.modules.body.labs = labs;
+      saveData();
+      closeLabModal();
+      renderModule('body');
+      showInfoToast('已保存化验单（' + count + ' 项）');
+    }
+
+    function deleteLabRecord(id) {
+      if (!confirm('确定删除这张化验单吗？')) return;
+      data.modules.body.labs = getLabRecords().filter(r => r.id !== id);
+      saveData();
+      renderModule('body');
+      showInfoToast('已删除化验单');
+    }
+
+    function buildHealthReportText() {
+      const lines = [];
+      lines.push('《成长》健康报告');
+      lines.push('生成时间：' + new Date().toLocaleString('zh-CN', { hour12: false }));
+      lines.push('');
+      lines.push('【最新身体指标】');
+      const recs = getBodyRecords().slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.id - a.id);
+      let hasBody = false;
+      BODY_METRIC_DEFS.forEach(def => {
+        const r = recs.find(x => typeof x[def.key] === 'number' && !isNaN(x[def.key]));
+        if (r) { hasBody = true; lines.push('- ' + def.label + '：' + r[def.key] + ' ' + def.unit + '（' + r.date + '）'); }
+      });
+      if (!hasBody) lines.push('（暂无）');
+      lines.push('');
+      lines.push('【最近化验指标】');
+      const labs = getLabRecords().slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.id - a.id);
+      if (!labs.length) lines.push('（暂无）');
+      BODY_LAB_DEFS.forEach(def => {
+        const r = labs.find(x => x.values && typeof x.values[def.key] === 'number');
+        if (!r) return;
+        const v = r.values[def.key];
+        const st = labStatus(def, v);
+        lines.push('- ' + def.label + '：' + v + ' ' + def.unit + '（' + r.date + '）· 参考 ' + def.ref + (st !== '正常' ? ' · ' + st : ''));
+      });
+      lines.push('');
+      lines.push('【在服补剂】');
+      const act = (data.modules.supplements && data.modules.supplements.items ? data.modules.supplements.items : []).filter(i => i.active !== false);
+      if (!act.length) lines.push('（无）');
+      act.forEach((i, idx) => lines.push((idx + 1) + '. ' + i.name + ' — ' + i.dosage + '，' + i.time));
+      lines.push('');
+      lines.push('【近 7 天概况】');
+      const wd = getWeekDates();
+      const ss = getWeeklySupplementStats(wd);
+      lines.push('- 补剂服用：' + ss.done + '/' + ss.need + '（' + ss.pct + '%）');
+      const hs = getWeeklyHabitStats(wd);
+      lines.push('- 打卡完成：' + hs.done + '/' + hs.need + '（' + hs.pct + '%）');
+      let sl = 0, sc = 0;
+      wd.forEach(d => { const v = getSleepActualHours(d); if (typeof v === 'number' && !isNaN(v)) { sl += v; sc++; } });
+      lines.push('- 睡眠记录：' + (sc ? (Math.round(sl / sc * 10) / 10) + ' 小时/天（' + sc + ' 天有记录）' : '无记录'));
+      lines.push('');
+      lines.push('【近期身体记录（最近 5 条）】');
+      recs.slice(0, 5).forEach(r => lines.push('- ' + r.date + ' [' + (r.category || '') + '] ' + String(r.content || '').replace(/\n/g, ' ').slice(0, 160)));
+      if (!recs.length) lines.push('（暂无）');
+      lines.push('');
+      lines.push('说明：这是个人记录导出的报告，仅供与医生沟通时参考，不构成诊断或处方。');
+      return lines.join('\n');
+    }
+
+    function exportHealthReport() {
+      const text = buildHealthReportText();
+      const fileName = '成长健康报告_' + getTodayStr() + '.txt';
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const fallbackDownload = () => {
+        try {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = fileName;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          showInfoToast('已导出 ' + fileName);
+        } catch (e) { alert('导出失败：' + e.message); }
+      };
+      try {
+        const file = new File([blob], fileName, { type: 'text/plain' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], title: '成长健康报告' }).then(() => showInfoToast('健康报告已分享'))
+            .catch(err => { if (!err || err.name !== 'AbortError') fallbackDownload(); });
+          return;
+        }
+      } catch (e) {}
+      fallbackDownload();
+    }
+
     function renderBodyTrendsHtml(records) {
       const defs = BODY_METRIC_DEFS.filter(d => d.key !== 'rating');
       const blocks = defs.map(def => {
@@ -5731,6 +5954,7 @@
         </div>
 
         ${renderBodyTrendsHtml(getBodyRecords())}
+        ${renderLabSectionHtml()}
 
         ${renderBodyComparisonHtml()}
 
@@ -7726,7 +7950,7 @@
       'calendarOverlay', 'manifestRecordOverlay', 'diagOverlay', 'bodyOverlay',
       'readingOverlay', 'suppDetailOverlay', 'reminderOverlay', 'pinOverlay',
       'navMoreOverlay', 'headerMenuOverlay', 'personalizeOverlay',
-      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay'
+      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay', 'labOverlay'
     ];
 
     function getVisibleOverlay() {

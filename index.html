@@ -831,6 +831,24 @@
     </div>
   </div>
 
+  <!-- 化验指标记录 -->
+  <div class="overlay" id="labOverlay" onclick="closeLabModal(event)">
+    <div class="modal" role="dialog" aria-modal="true" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="labModalTitle">🧪 记录化验指标</h3>
+        <button class="close" aria-label="关闭" onclick="closeLabModal()">&times;</button>
+      </div>
+      <div class="fund-form-row"><label>化验日期</label><input type="date" class="fund-form-input" id="labDate"></div>
+      <p class="reminder-hint" style="margin-bottom:6px">只填化验单上有的项目，空着不保存。单位以你化验单为准（25(OH)D 用 ng/mL，nmol/L ÷ 2.5）。</p>
+      <div id="labFields" style="max-height:50vh;overflow-y:auto;padding-right:2px"></div>
+      <div class="fund-form-row"><label>备注（可选）</label><input type="text" class="fund-form-input" id="labNote" maxlength="100" placeholder="医院 / 是否空腹等"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeLabModal()">取消</button>
+        <button class="btn-primary" onclick="saveLabRecord()">保存</button>
+      </div>
+    </div>
+  </div>
+
   <script src="main.js"></script>
 </body>
 </html>
