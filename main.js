@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v135';
+    const APP_VERSION = 'v136';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -540,6 +540,12 @@
     updateTotalStats();
     startReminderLoop();
     maybePromptBackup();
+    // 首次打开自动弹新手引导（已有 _onboarded 标记则不弹；可在菜单 → 新手引导重开）
+    setTimeout(function () {
+      try {
+        if (!localStorage.getItem(LS_KEY + '_onboarded') && appUnlocked && !getVisibleOverlay()) openOnboarding(1);
+      } catch (e) {}
+    }, 2600);
     updateNetworkStatus();
     updateWeather();
     checkPinLock();
@@ -1641,6 +1647,111 @@
         showInfoToast('PIN 保护已关闭');
       }
       closePinModal();
+    }
+
+    // ========== 新手引导（v136）==========
+    let onboardingStep = 1;
+    let onboardingShift = 'keep';
+
+    function getOnboardingShiftTemplates() {
+      return {
+        four: { label: '四班三运转', desc: '休息 → 白班 → 夜班 → 下夜班', states: ['休息', '白班', '夜班', '下夜班'] },
+        two: { label: '两班倒', desc: '白班 → 夜班 轮换', states: ['白班', '夜班'] },
+        day: { label: '常白班', desc: '每天都是白班', states: ['白班'] }
+      };
+    }
+
+    function openOnboarding(step) {
+      onboardingStep = step || 1;
+      onboardingShift = 'keep';
+      renderOnboarding();
+      const ov = document.getElementById('onboardOverlay');
+      if (ov) ov.classList.add('show');
+    }
+
+    function closeOnboarding(e) {
+      if (e && e.target !== document.getElementById('onboardOverlay')) return;
+      const ov = document.getElementById('onboardOverlay');
+      if (ov) ov.classList.remove('show');
+    }
+
+    function applyOnboardingShift() {
+      if (onboardingShift === 'keep') return;
+      const tpl = getOnboardingShiftTemplates()[onboardingShift];
+      if (!tpl) return;
+      const cyc = (data.modules.cycle && data.modules.cycle.habits || []).find(h => h.id === 16 && h.type === 'cycle');
+      if (!cyc) { showInfoToast('没找到「上班」周期习惯，可到「周期打卡」手动设置'); return; }
+      cyc.cycleStates = tpl.states.slice();
+      cyc.cycleLength = tpl.states.length;
+      cyc.cycleStart = getTodayStr();
+      if (!Array.isArray(cyc.records)) cyc.records = [];
+      saveData();
+      showInfoToast('班次模板已应用：' + tpl.label + '（从今天起算）');
+    }
+
+    function selectOnboardingShift(key) {
+      onboardingShift = key || 'keep';
+      renderOnboarding();
+    }
+
+    function onboardNext() {
+      if (onboardingStep === 2) { applyOnboardingShift(); onboardingShift = 'keep'; }
+      onboardingStep = Math.min(3, onboardingStep + 1);
+      renderOnboarding();
+    }
+    function onboardPrev() { onboardingStep = Math.max(1, onboardingStep - 1); renderOnboarding(); }
+    function onboardOpenReminder() { finishOnboarding(); if (typeof openReminderModal === 'function') openReminderModal(); }
+    function onboardOpenBackup() { finishOnboarding(); if (typeof openBackupModal === 'function') openBackupModal(); }
+
+    function finishOnboarding() {
+      applyOnboardingShift();
+      try { localStorage.setItem(LS_KEY + '_onboarded', '1'); } catch (e) {}
+      closeOnboarding();
+      showInfoToast('欢迎使用成长，开始吧');
+    }
+
+    function renderOnboarding() {
+      const title = document.getElementById('onboardTitle');
+      const body = document.getElementById('onboardBody');
+      const actions = document.getElementById('onboardActions');
+      if (!title || !body || !actions) return;
+      if (onboardingStep === 1) {
+        title.textContent = '🧭 欢迎使用成长';
+        body.innerHTML = `
+          <div style="line-height:1.8;font-size:13px">
+            <p><b>这个 App 把每天要做的事放在了一起：</b></p>
+            <p>✅ 每日打卡 · 💊 补剂明细 · 😴 睡眠流程 · 💪 健身记录 · 💰 财务</p>
+            <p><b>🔐 数据只在你的手机里</b><br>不会上传云端。请隔段时间到「💾 备份」导出一次；换手机时导入即可。</p>
+            <p><b>🔄 倒班友好</b><br>「周期打卡 → 上班」的循环会带动睡眠流程、训练提示和补剂时段。</p>
+            <p style="color:var(--text2)">右上角「☰ → 🧭 新手引导」随时可以重开这个引导。</p>
+          </div>`;
+        actions.innerHTML = '<button class="btn-secondary" onclick="finishOnboarding()">跳过</button><button class="btn-primary" onclick="onboardNext()">下一步 →</button>';
+      } else if (onboardingStep === 2) {
+        title.textContent = '🔄 选择你的班次';
+        const tpl = getOnboardingShiftTemplates();
+        const btn = (key, label, desc) => `<button class="btn-secondary" style="display:block;width:100%;text-align:left;margin-bottom:8px;${onboardingShift === key ? 'border-color:var(--primary);' : ''}" onclick="selectOnboardingShift('${key}')"><b>${label}</b><br><span style="font-size:11px;color:var(--text2)">${desc}</span></button>`;
+        body.innerHTML = `<div style="font-size:13px;line-height:1.7">
+          <p>「上班」周期决定睡眠流程怎么排。选一个模板（<b>只在第一次设置时用；会从今天重新起算</b>）：</p>
+          ${btn('four', tpl.four.label, tpl.four.desc)}
+          ${btn('two', tpl.two.label, tpl.two.desc)}
+          ${btn('day', tpl.day.label, tpl.day.desc)}
+          ${btn('keep', '暂不设置', '保留现在的排班；以后可到「周期打卡」里改')}
+          <p style="color:var(--text2);font-size:12px">选好点「下一步」才会生效。</p>
+        </div>`;
+        actions.innerHTML = '<button class="btn-secondary" onclick="onboardPrev()">← 上一步</button><button class="btn-primary" onclick="onboardNext()">下一步 →</button>';
+      } else {
+        title.textContent = '🔔 最后两件事';
+        body.innerHTML = `<div style="line-height:1.8;font-size:13px">
+          <p><b>1. 设置提醒</b><br>App 内提醒只在打开时有效；去「提醒」里点「导出提醒日历 .ics」导入手机日历，关掉 App 也会由系统提醒。</p>
+          <p><b>2. 先备份一次</b><br>数据只在这台手机上；到「备份」导出一份 JSON 或加密备份，换手机不丢。</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+            <button class="btn-secondary" onclick="onboardOpenReminder()">🔔 去设提醒</button>
+            <button class="btn-secondary" onclick="onboardOpenBackup()">💾 去备份</button>
+          </div>
+          <p style="color:var(--text2);font-size:12px">以后：「☰ → 提醒 / 备份 / 新手引导」都在右上角菜单。</p>
+        </div>`;
+        actions.innerHTML = '<button class="btn-secondary" onclick="onboardPrev()">← 上一步</button><button class="btn-primary" onclick="finishOnboarding()">完成 ✓</button>';
+      }
     }
 
     function escapeHtml(str) {
@@ -7519,7 +7630,7 @@
       'calendarOverlay', 'manifestRecordOverlay', 'diagOverlay', 'bodyOverlay',
       'readingOverlay', 'suppDetailOverlay', 'reminderOverlay', 'pinOverlay',
       'navMoreOverlay', 'headerMenuOverlay', 'personalizeOverlay',
-      'achievementsOverlay', 'lockOverlay'
+      'achievementsOverlay', 'lockOverlay', 'onboardOverlay'
     ];
 
     function getVisibleOverlay() {

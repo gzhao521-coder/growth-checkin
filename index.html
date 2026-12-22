@@ -144,6 +144,7 @@
         <button class="close" aria-label="关闭" onclick="closeHeaderMenu()">&times;</button>
       </div>
       <div class="header-menu-grid">
+        <button class="header-menu-item" onclick="closeHeaderMenu(); openOnboarding(1)"><span class="header-menu-icon">🧭</span><span>新手引导</span></button>
         <button class="header-menu-item" onclick="closeHeaderMenu(); forceRefresh()"><span class="header-menu-icon">🔄</span><span>刷新</span></button>
         <button class="header-menu-item" onclick="closeHeaderMenu(); toggleBgMotion()"><span class="header-menu-icon">🌌</span><span id="bgMotionLabel">背景动态</span></button>
         <button class="header-menu-item" onclick="closeHeaderMenu(); openPersonalizeModal()"><span class="header-menu-icon">🎨</span><span>个性化</span></button>
@@ -800,6 +801,18 @@
         <button class="btn-secondary" onclick="closeReadingModal()">取消</button>
         <button class="btn-primary" onclick="saveReadingRecord()">保存</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 新手引导 -->
+  <div class="overlay" id="onboardOverlay" onclick="closeOnboarding(event)">
+    <div class="modal" role="dialog" aria-modal="true" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="onboardTitle">🧭 欢迎使用成长</h3>
+        <button class="close" aria-label="关闭" onclick="closeOnboarding()">&times;</button>
+      </div>
+      <div id="onboardBody"></div>
+      <div class="modal-actions" id="onboardActions"></div>
     </div>
   </div>
 
