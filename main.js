@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v136';
+    const APP_VERSION = 'v137';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -5091,8 +5091,103 @@
           · <b>夜班 / 下夜班</b>：不做力量，只拉伸 10 分钟或散步；睡眠不足 6 小时 / 生病也别硬练。<br>
           · 进阶：先把次数加到深蹲 15、俯卧撑 12、平板 60 秒，再上难度（背书包负重 / 单腿臀桥 / 脚抬高俯卧撑）。<br>
           · 最小版（没时间）：深蹲 2×12、俯卧撑 2×8、臀桥 2×12、平板 2×30 秒，10 分钟也算。
+        </div>
+        <div class="fitness-rest-timer" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-6px 0 14px;padding:10px 12px;border-radius:12px;background:var(--card);font-size:12px">
+          <b>⏱️ 组间休息</b>
+          <button class="supplement-tag-chip" onclick="startRestTimer(60)">60 秒</button>
+          <button class="supplement-tag-chip" onclick="startRestTimer(90)">90 秒</button>
+          <button class="supplement-tag-chip" onclick="startRestTimer(120)">120 秒</button>
+          <span id="restTimerDisplay" style="font-weight:700;color:var(--primary)"></span>
+          <button class="supplement-tag-chip" onclick="stopRestTimer()">停止</button>
         </div>`;
     }
+
+    let restTimerInterval = null;
+    let restTimerEndsAt = 0;
+
+    function updateRestTimerDisplay() {
+      const el = document.getElementById('restTimerDisplay');
+      if (!el) return false;
+      if (!restTimerEndsAt) { el.textContent = ''; return false; }
+      const left = Math.ceil((restTimerEndsAt - Date.now()) / 1000);
+      if (left <= 0) {
+        el.textContent = '✅ 休息结束，下一组！';
+        restTimerEndsAt = 0;
+        try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+        return false;
+      }
+      el.textContent = '休息中 ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+      return true;
+    }
+
+    function startRestTimer(sec) {
+      restTimerEndsAt = Date.now() + sec * 1000;
+      if (restTimerInterval) clearInterval(restTimerInterval);
+      updateRestTimerDisplay();
+      restTimerInterval = setInterval(function () {
+        if (!updateRestTimerDisplay()) { clearInterval(restTimerInterval); restTimerInterval = null; }
+      }, 250);
+      if (typeof showInfoToast === 'function') showInfoToast('休息计时 ' + sec + ' 秒开始');
+    }
+
+    function stopRestTimer() {
+      if (restTimerInterval) { clearInterval(restTimerInterval); restTimerInterval = null; }
+      restTimerEndsAt = 0;
+      const el = document.getElementById('restTimerDisplay');
+      if (el) el.textContent = '';
+    }
+
+    let setLogHabitId = null;
+    let setLogModuleId = null;
+
+    function renderSetLogRowHtml(moduleId, h) {
+      const log = (h.setLogs && h.setLogs[today]) || [];
+      const dates = Object.keys(h.setLogs || {}).filter(function (d) { return d !== today; }).sort().reverse();
+      const lastDate = dates[0];
+      const summary = log.length
+        ? '今日 ' + log.length + ' 组：' + log.join('/')
+        : (lastDate ? '上次(' + lastDate.slice(5) + ')：' + (h.setLogs[lastDate] || []).join('/') : '还没有组数记录');
+      return `<div class="set-log-row" style="margin:6px 0 2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="makeup-btn" onclick="event.stopPropagation(); openSetLogModal('${moduleId}', ${h.id})" title="记录每组的次数" style="width:auto;padding:2px 8px;font-size:11px">📝 组数</button><span style="font-size:11px;color:var(--text2)">${escapeHtml(summary)}</span></div>`;
+    }
+
+    function openSetLogModal(moduleId, id) {
+      const h = data.modules[moduleId].habits.find(x => x.id === id);
+      if (!h) return;
+      setLogHabitId = id; setLogModuleId = moduleId;
+      document.getElementById('setLogTitle').textContent = '📝 记录组数 · ' + h.name;
+      const log = (h.setLogs && h.setLogs[today]) || [];
+      const dates = Object.keys(h.setLogs || {}).filter(d => d !== today).sort().reverse().slice(0, 3);
+      document.getElementById('setLogBody').innerHTML = `
+        <div style="font-size:13px;line-height:1.7">
+          <p>今天每组的次数（<b>逗号或空格分隔</b>，例如 12,10,8；留空保存＝清除今天的记录）：</p>
+          <input type="text" id="setLogInput" class="fund-form-input" value="${log.join(',')}" placeholder="12,10,8" inputmode="numeric">
+          <p style="margin-top:10px;color:var(--text2);font-size:12px"><b>最近 3 次</b></p>
+          ${dates.length ? dates.map(d => `<div style="font-size:12px">${d}：${(h.setLogs[d] || []).join(' / ')}</div>`).join('') : '<div style="font-size:12px;color:var(--text2)">还没有历史记录</div>'}
+        </div>`;
+      document.getElementById('setLogOverlay').classList.add('show');
+      setTimeout(() => { const el = document.getElementById('setLogInput'); if (el) el.focus(); }, 100);
+    }
+
+    function closeSetLogModal(e) {
+      if (e && e.target !== document.getElementById('setLogOverlay')) return;
+      document.getElementById('setLogOverlay').classList.remove('show');
+    }
+
+    function saveSetLog() {
+      if (setLogHabitId == null || !setLogModuleId) return;
+      const h = data.modules[setLogModuleId].habits.find(x => x.id === setLogHabitId);
+      if (!h) return;
+      const raw = (document.getElementById('setLogInput').value || '').trim();
+      const arr = raw ? raw.split(/[,，、\s]+/).map(s => parseInt(s, 10)).filter(n => Number.isFinite(n) && n > 0 && n <= 200) : [];
+      if (raw && !arr.length) { alert('请输入每组次数，例如：12,10,8'); return; }
+      if (!h.setLogs || typeof h.setLogs !== 'object') h.setLogs = {};
+      if (arr.length) h.setLogs[today] = arr; else delete h.setLogs[today];
+      saveData();
+      closeSetLogModal();
+      renderModule(activeModule);
+      showInfoToast(arr.length ? '已记录 ' + arr.length + ' 组：' + arr.join('/') : '已清除今天的组数');
+    }
+
 
     function getSleepTrainText(dateStr) {
       const state = getShiftStateForDate(dateStr);
@@ -6808,6 +6903,7 @@
             </div>
             ${remark ? '<div class="remark">' + escapeHtml(remark) + '</div>' : ''}
             ${fuelMeta}
+            ${moduleId === 'fitness' ? renderSetLogRowHtml(moduleId, h) : ''}
           </div>
           <button class="check-btn ${isDone ? 'done' : ''}" data-module="${moduleId}" data-id="${h.id}" onclick="toggleCheck('${moduleId}', ${h.id})" title="${isFuel ? '记录加油' : '点击打卡'}">
             ${isDone ? '✓' : ''}
@@ -7630,7 +7726,7 @@
       'calendarOverlay', 'manifestRecordOverlay', 'diagOverlay', 'bodyOverlay',
       'readingOverlay', 'suppDetailOverlay', 'reminderOverlay', 'pinOverlay',
       'navMoreOverlay', 'headerMenuOverlay', 'personalizeOverlay',
-      'achievementsOverlay', 'lockOverlay', 'onboardOverlay'
+      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay'
     ];
 
     function getVisibleOverlay() {

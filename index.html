@@ -816,6 +816,21 @@
     </div>
   </div>
 
+  <!-- 训练组数记录 -->
+  <div class="overlay" id="setLogOverlay" onclick="closeSetLogModal(event)">
+    <div class="modal" role="dialog" aria-modal="true" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="setLogTitle">📝 记录组数</h3>
+        <button class="close" aria-label="关闭" onclick="closeSetLogModal()">&times;</button>
+      </div>
+      <div id="setLogBody"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeSetLogModal()">取消</button>
+        <button class="btn-primary" onclick="saveSetLog()">保存</button>
+      </div>
+    </div>
+  </div>
+
   <script src="main.js"></script>
 </body>
 </html>
