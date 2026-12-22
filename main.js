@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v138';
+    const APP_VERSION = 'v139';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -550,6 +550,7 @@
     updateWeather();
     checkPinLock();
     window.addEventListener('online', () => { updateNetworkStatus(); updateWeather(); });
+    initA11yObserver();
     window.addEventListener('offline', () => {
       updateNetworkStatus();
       const weatherEl = document.getElementById('weatherWidget');
@@ -873,7 +874,7 @@
       if (storageWarned) return;
       storageWarned = true;
       console.log('存储警告:', msg);
-      setTimeout(() => alert(msg), 0);
+      setTimeout(() => showAppAlert(msg), 0);
     }
 
     function rescueRawData(raw) {
@@ -1225,7 +1226,7 @@
       }
       if (repaired) {
         saveData();
-        setTimeout(() => alert('检测到数据异常，已自动修复'), 0);
+        setTimeout(() => showAppAlert('检测到数据异常，已自动修复'), 0);
       } else if (supplementsMigrated || fitnessPlanMigrated) {
         // 补剂清单迁移 / 健身计划补动作：静默保存即可，不算"数据异常"，不弹告警
         saveData();
@@ -1356,7 +1357,7 @@
       localStorage.setItem(REMINDER_KEY, JSON.stringify(settings));
       if (settings.enabled && 'Notification' in window && Notification.permission !== 'granted') {
         Notification.requestPermission().then(perm => {
-          if (perm !== 'granted') alert('未获得通知权限，提醒不会显示');
+          if (perm !== 'granted') showAppAlert('未获得通知权限，提醒不会显示');
         });
       }
       closeReminderModal();
@@ -1506,7 +1507,7 @@
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1500);
           showInfoToast('已导出 成长提醒.ics，导入手机日历后关 App 也能提醒');
-        } catch (e) { alert('导出失败：' + e.message); }
+        } catch (e) { showAppAlert('导出失败：' + e.message); }
       };
       try {
         const file = new File([blob], fileName, { type: 'text/calendar' });
@@ -1623,21 +1624,21 @@
       if (stored) {
         let curOk = false;
         try { curOk = await verifyPinValue(currentInput, stored); } catch (e) { curOk = (currentInput === stored); }
-        if (!curOk) { alert('当前 PIN 不正确'); return; }
+        if (!curOk) { showAppAlert('当前 PIN 不正确'); return; }
       }
       if (newPin || confirmPin) {
         if (!/^\d{4,6}$/.test(newPin)) {
-          alert('PIN 必须是 4-6 位数字');
+          showAppAlert('PIN 必须是 4-6 位数字');
           return;
         }
         if (newPin !== confirmPin) {
-          alert('两次输入的新 PIN 不一致');
+          showAppAlert('两次输入的新 PIN 不一致');
           return;
         }
         try {
           const h = await hashPinValue(newPin);
           localStorage.setItem(PIN_KEY, JSON.stringify({ v: 2, salt: h.salt, hash: h.hash }));
-        } catch (e) { alert('设置 PIN 失败：' + e.message); return; }
+        } catch (e) { showAppAlert('设置 PIN 失败：' + e.message); return; }
         clearPinFailState();
         showInfoToast('PIN 已设置（已哈希保存），下次打开需要解锁');
       } else {
@@ -1752,6 +1753,57 @@
         </div>`;
         actions.innerHTML = '<button class="btn-secondary" onclick="onboardPrev()">← 上一步</button><button class="btn-primary" onclick="finishOnboarding()">完成 ✓</button>';
       }
+    }
+
+    // ========== 统一提示弹窗 & 无障碍增强（v139）==========
+    function showAppAlert(msg) {
+      const text = document.getElementById('appAlertText');
+      if (!text) return;
+      text.textContent = String(msg == null ? '' : msg);
+      const ov = document.getElementById('appAlertOverlay');
+      if (!ov) return;
+      ov.classList.add('show');
+      setTimeout(function () { const b = ov.querySelector('.btn-primary'); if (b) b.focus(); }, 60);
+    }
+    function closeAppAlert(e) {
+      if (e && e.target !== document.getElementById('appAlertOverlay')) return;
+      const ov = document.getElementById('appAlertOverlay');
+      if (ov) ov.classList.remove('show');
+    }
+
+    function enhanceA11y(root) {
+      const scope = root || document;
+      if (!scope.querySelectorAll) return;
+      scope.querySelectorAll('button').forEach(function (b) {
+        if (b.getAttribute('aria-label')) return;
+        const label = b.getAttribute('title') || (b.textContent || '').replace(/\s+/g, ' ').trim();
+        if (label) b.setAttribute('aria-label', label);
+      });
+      scope.querySelectorAll('input, select, textarea').forEach(function (el) {
+        if (el.getAttribute('aria-label')) return;
+        let label = '';
+        if (el.id) {
+          const lab = document.querySelector('label[for="' + el.id + '"]');
+          if (lab) label = (lab.textContent || '').replace(/\s+/g, ' ').trim();
+        }
+        if (!label) {
+          const wrapLabel = el.closest ? el.closest('label') : null;
+          if (wrapLabel) label = (wrapLabel.textContent || '').replace(/\s+/g, ' ').trim();
+        }
+        if (!label) label = el.getAttribute('placeholder') || el.getAttribute('title') || el.id || '';
+        if (label) el.setAttribute('aria-label', label);
+      });
+    }
+
+    function initA11yObserver() {
+      try {
+        enhanceA11y(document);
+        const mc = document.getElementById('moduleContent');
+        if (mc && window.MutationObserver) {
+          const mo = new MutationObserver(function () { enhanceA11y(mc); });
+          mo.observe(mc, { childList: true, subtree: true });
+        }
+      } catch (e) {}
     }
 
     function escapeHtml(str) {
@@ -1875,9 +1927,9 @@
     function saveCycleAdd() {
       const name = (document.getElementById('cycleAddName').value || '').trim();
       const type = document.getElementById('cycleAddType').value;
-      if (!name) { alert('请填写名称'); return; }
+      if (!name) { showAppAlert('请填写名称'); return; }
       const mod = data.modules.cycle;
-      if (!mod) { alert('周期模块数据异常，请先刷新页面'); return; }
+      if (!mod) { showAppAlert('周期模块数据异常，请先刷新页面'); return; }
 
       const allHabits = Object.values(data.modules).reduce((acc, m) => acc.concat(m.habits || []), []);
       const habit = {
@@ -1890,11 +1942,11 @@
 
       if (type === 'cycle') {
         const len = parseInt(document.getElementById('cycleAddLength').value, 10);
-        if (!len || len < 1) { alert('周期天数必须 ≥ 1'); return; }
+        if (!len || len < 1) { showAppAlert('周期天数必须 ≥ 1'); return; }
         const states = (document.getElementById('cycleAddStates').value || '')
           .split(/[,，、\s]+/).map(s => s.trim()).filter(Boolean);
         if (states.length !== len) {
-          alert('状态数量（' + states.length + '）要和周期天数（' + len + '）一致');
+          showAppAlert('状态数量（' + states.length + '）要和周期天数（' + len + '）一致');
           return;
         }
         habit.cycleLength = len;
@@ -1902,7 +1954,7 @@
         habit.cycleStart = document.getElementById('cycleAddStart').value || getTodayStr();
       } else {
         const period = parseInt(document.getElementById('cycleAddPeriod').value, 10);
-        if (!period || period < 1) { alert('间隔天数必须 ≥ 1'); return; }
+        if (!period || period < 1) { showAppAlert('间隔天数必须 ≥ 1'); return; }
         habit.type = 'period';
         habit.period = period;
         habit.baseDate = document.getElementById('cycleAddBase').value || getTodayStr();
@@ -2355,7 +2407,7 @@
       const val = parseFloat(document.getElementById('targetInput').value);
       const budgetVal = parseFloat(document.getElementById('budgetInput').value);
       const note = document.getElementById('targetNoteInput').value.trim();
-      if (isNaN(val) || val < 0) { alert('请输入有效的目标金额'); return; }
+      if (isNaN(val) || val < 0) { showAppAlert('请输入有效的目标金额'); return; }
       data.modules.finance.targetAmount = val;
       data.modules.finance.monthlyBudget = isNaN(budgetVal) || budgetVal < 0 ? 0 : budgetVal;
       data.modules.finance.targetNote = note;
@@ -2389,10 +2441,10 @@
       const amountRaw = document.getElementById('txAmount').value;
       const note = sanitizeText(document.getElementById('txNote').value, 200);
       const amountCheck = clampValue(amountRaw, 'financeAmount');
-      if (!amountCheck.valid) { alert(amountCheck.msg); return; }
+      if (!amountCheck.valid) { showAppAlert(amountCheck.msg); return; }
       const amount = amountCheck.value;
       // 双保险：支出填负数会变成"存款 +100"，这里直接拦死
-      if (!(amount > 0)) { alert('金额必须大于 0'); return; }
+      if (!(amount > 0)) { showAppAlert('金额必须大于 0'); return; }
 
       const tx = {
         id: Date.now(),
@@ -2781,9 +2833,9 @@
       const term = sanitizeText(document.getElementById('depTerm').value.trim(), 20);
       const amountWan = parseFloat(document.getElementById('depAmountWan').value);
       const ratePct = parseFloat(document.getElementById('depRatePct').value);
-      if (!name) { alert('请输入产品名称'); return; }
-      if (isNaN(amountWan) || amountWan <= 0) { alert('请输入有效的金额（万元）'); return; }
-      if (isNaN(ratePct) || ratePct < 0 || ratePct > 15) { alert('请输入有效的年利率（0-15%）'); return; }
+      if (!name) { showAppAlert('请输入产品名称'); return; }
+      if (isNaN(amountWan) || amountWan <= 0) { showAppAlert('请输入有效的金额（万元）'); return; }
+      if (isNaN(ratePct) || ratePct < 0 || ratePct > 15) { showAppAlert('请输入有效的年利率（0-15%）'); return; }
 
       const deposits = data.modules.finance.deposits || [];
       const payload = {
@@ -2943,7 +2995,7 @@
         content.textContent = msg;
         overlay.classList.add('show');
       } else {
-        alert(msg);
+        showAppAlert(msg);
       }
     }
 
@@ -3090,7 +3142,7 @@
         a.click();
         setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 0);
         showInfoToast('此设备不支持分享，已改为下载备份文件');
-      } catch (e) { alert('分享失败：' + e.message); }
+      } catch (e) { showAppAlert('分享失败：' + e.message); }
     }
 
     function importBackupFile(event) {
@@ -3103,7 +3155,7 @@
           applyImportedBackup(parsed);
           closeBackupModal();
         } catch(err) {
-          alert('导入失败：' + err.message);
+          showAppAlert('导入失败：' + err.message);
         }
         if (event.target) event.target.value = '';
       };
@@ -3113,7 +3165,7 @@
     async function exportEncryptedBackup() {
       const password = prompt('请设置加密密码（至少 6 位）：');
       if (!password) return;
-      if (password.length < 6) { alert('密码太短，至少 6 位'); return; }
+      if (password.length < 6) { showAppAlert('密码太短，至少 6 位'); return; }
       try {
         const dataUrl = await exportEncrypted(password);
         const a = document.createElement('a');
@@ -3124,7 +3176,7 @@
         setTimeout(() => { document.body.removeChild(a); }, 0);
         showInfoToast('🔐 加密备份已导出');
       } catch (e) {
-        alert('加密失败：' + e.message);
+        showAppAlert('加密失败：' + e.message);
       }
     }
 
@@ -3141,7 +3193,7 @@
           closeBackupModal();
           showInfoToast('🔓 加密备份导入成功');
         } catch(err) {
-          alert('导入失败：密码错误或文件损坏 (' + err.message + ')');
+          showAppAlert('导入失败：密码错误或文件损坏 (' + err.message + ')');
         }
         if (event.target) event.target.value = '';
       };
@@ -3211,10 +3263,10 @@
         renderModule(activeModule);
         updateTotalStats();
       }).catch(e => {
-        alert('导入失败：写入存储出错（' + (e && e.message ? e.message : e) + '）\n\n当前数据没有被修改。');
+        showAppAlert('导入失败：写入存储出错（' + (e && e.message ? e.message : e) + '）\n\n当前数据没有被修改。');
         throw e;
       });
-      alert('导入成功' + (backedUp ? '\n\n（已保存一份"导入前备份"，可在备份弹窗里恢复）' : '\n\n注意：导入前备份未能保存，请尽快手动导出一份。'));
+      showAppAlert('导入成功' + (backedUp ? '\n\n（已保存一份"导入前备份"，可在备份弹窗里恢复）' : '\n\n注意：导入前备份未能保存，请尽快手动导出一份。'));
     }
 
     function openBackupModal() {
@@ -3262,7 +3314,7 @@
       renderModule(activeModule);
       updateTotalStats();
       renderAutoBackupList();
-      alert('已恢复备份');
+      showAppAlert('已恢复备份');
     }
 
     function removeAutoBackup(id) {
@@ -3415,7 +3467,7 @@
         const h = data.modules[editState.moduleId].habits.find(x => x.id === editState.id);
         if (!h) return;
         const name = document.getElementById('editName').value.trim();
-        if (!name) { alert('名称不能为空'); return; }
+        if (!name) { showAppAlert('名称不能为空'); return; }
         h.name = name;
         h.icon = editSelectedIcon || h.icon;
         // 备注：留空就是"不要备注"，不再回退成默认文案
@@ -3428,9 +3480,9 @@
             const cycleLength = parseInt(document.getElementById('editCycleLength').value, 10);
             const states = document.getElementById('editCycleStates').value.split(/[,，、\s]+/).map(s => s.trim()).filter(Boolean);
             const start = document.getElementById('editCycleStart').value;
-            if (!cycleLength || cycleLength < 1) { alert('周期天数不正确'); return; }
+            if (!cycleLength || cycleLength < 1) { showAppAlert('周期天数不正确'); return; }
             if (states.length !== cycleLength) {
-              alert('状态数量（' + states.length + '）要和周期天数（' + cycleLength + '）一致');
+              showAppAlert('状态数量（' + states.length + '）要和周期天数（' + cycleLength + '）一致');
               return;
             }
             h.type = 'cycle';
@@ -3441,7 +3493,7 @@
           } else {
             const period = parseInt(document.getElementById('editPeriod').value, 10);
             const baseDate = document.getElementById('editBaseDate').value;
-            if (!period || period < 1) { alert('间隔天数不正确'); return; }
+            if (!period || period < 1) { showAppAlert('间隔天数不正确'); return; }
             h.type = 'period';
             h.period = period;
             h.baseDate = baseDate || h.baseDate || getTodayStr();
@@ -3457,7 +3509,7 @@
         const goal = data.modules.manifestation.goals.find(g => g.id === editState.id);
         if (!goal) return;
         const title = document.getElementById('editManifestTitle').value.trim();
-        if (!title) { alert('标题不能为空'); return; }
+        if (!title) { showAppAlert('标题不能为空'); return; }
         goal.title = title;
         goal.description = document.getElementById('editManifestDesc').value.trim();
         goal.targetDate = document.getElementById('editManifestTargetDate').value || '';
@@ -3470,7 +3522,7 @@
         const item = data.modules.supplements.items.find(i => i.id === editState.id);
         if (!item) return;
         const name = document.getElementById('editSuppName').value.trim();
-        if (!name) { alert('名称不能为空'); return; }
+        if (!name) { showAppAlert('名称不能为空'); return; }
         item.name = name;
         item.icon = editSuppSelectedIcon || item.icon;
         item.dosage = document.getElementById('editSuppDosage').value.trim();
@@ -3987,7 +4039,7 @@
       const content = document.getElementById('manifestRecordContent').value.trim();
       const signs = document.getElementById('manifestRecordSigns').value.trim();
       const gratitude = document.getElementById('manifestRecordGratitude').value.trim();
-      if (!content && !signs && !gratitude) { alert('请至少填写一项内容'); return; }
+      if (!content && !signs && !gratitude) { showAppAlert('请至少填写一项内容'); return; }
       const mod = data.modules.manifestation;
       const goal = mod.goals.find(g => g.id === goalId);
       if (!goal) return;
@@ -4418,7 +4470,7 @@
     function setSupplementDate(dateStr) {
       if (!dateStr) return;
       if (dateStr > getTodayStr()) {
-        alert('不能记录未来的日期');
+        showAppAlert('不能记录未来的日期');
         const input = document.getElementById('supplementDateInput');
         if (input) input.value = supplementViewDate;
         return;
@@ -4494,7 +4546,7 @@
       if (!item) return;
       const dateStr = supplementViewDate;
       if (dateStr > getTodayStr()) {
-        alert('不能记录未来的日期');
+        showAppAlert('不能记录未来的日期');
         return;
       }
       const nextTaken = !isSupplementTakenOn(item, dateStr);
@@ -4949,12 +5001,12 @@
       const input = document.getElementById('sleepHoursInput');
       if (!input) return;
       if (sleepViewDate > getTodayStr()) {
-        alert('不能记录未来的日期');
+        showAppAlert('不能记录未来的日期');
         return;
       }
       const raw = parseFloat(input.value);
       if (isNaN(raw) || raw < 0 || raw > 24) {
-        alert('请输入 0-24 之间的小时数');
+        showAppAlert('请输入 0-24 之间的小时数');
         return;
       }
       const plan = getSleepPlan();
@@ -5179,7 +5231,7 @@
       if (!h) return;
       const raw = (document.getElementById('setLogInput').value || '').trim();
       const arr = raw ? raw.split(/[,，、\s]+/).map(s => parseInt(s, 10)).filter(n => Number.isFinite(n) && n > 0 && n <= 200) : [];
-      if (raw && !arr.length) { alert('请输入每组次数，例如：12,10,8'); return; }
+      if (raw && !arr.length) { showAppAlert('请输入每组次数，例如：12,10,8'); return; }
       if (!h.setLogs || typeof h.setLogs !== 'object') h.setLogs = {};
       if (arr.length) h.setLogs[today] = arr; else delete h.setLogs[today];
       saveData();
@@ -5255,7 +5307,7 @@
 
     function toggleSleepStep(stepId) {
       if (sleepViewDate > getTodayStr()) {
-        alert('不能勾选未来的日期');
+        showAppAlert('不能勾选未来的日期');
         return;
       }
       const plan = getSleepPlan();
@@ -5495,7 +5547,7 @@
         if (!el || !el.value.trim()) return null;
         const result = clampValue(el.value, type);
         if (!result.valid) {
-          alert(result.msg);
+          showAppAlert(result.msg);
           el.focus();
           throw new Error('Validation failed: ' + type);
         }
@@ -5514,12 +5566,12 @@
       const metrics = { weight, waist, restingHeartRate, sleepHours, systolic, diastolic };
       const hasMetric = Object.keys(metrics).some(k => typeof metrics[k] === 'number');
       if (!content && !hasMetric) {
-        alert('请填写具体变化，或者至少填一项测量数据（体重／腰围／静息心率／血压／睡眠）');
+        showAppAlert('请填写具体变化，或者至少填一项测量数据（体重／腰围／静息心率／血压／睡眠）');
         return;
       }
       // 血压逻辑校验：收缩压必须大于舒张压
       if (typeof systolic === 'number' && typeof diastolic === 'number' && systolic <= diastolic) {
-        alert('收缩压必须大于舒张压');
+        showAppAlert('收缩压必须大于舒张压');
         return;
       }
       const records = getBodyRecords();
@@ -5773,7 +5825,7 @@
 
     function saveLabRecord() {
       const date = document.getElementById('labDate').value;
-      if (!date) { alert('请选择化验日期'); return; }
+      if (!date) { showAppAlert('请选择化验日期'); return; }
       const values = {};
       let count = 0;
       for (const def of BODY_LAB_DEFS) {
@@ -5781,11 +5833,11 @@
         const raw = el ? String(el.value).trim() : '';
         if (raw === '') continue;
         const v = Number(raw);
-        if (!isFinite(v)) { alert(def.label + ' 的数值无效'); return; }
+        if (!isFinite(v)) { showAppAlert(def.label + ' 的数值无效'); return; }
         values[def.key] = v;
         count++;
       }
-      if (!count) { alert('至少填一项化验值'); return; }
+      if (!count) { showAppAlert('至少填一项化验值'); return; }
       const note = String(document.getElementById('labNote').value || '').trim().slice(0, 100);
       const labs = getLabRecords().slice();
       if (!data.modules.body) data.modules.body = { records: [] };
@@ -5870,7 +5922,7 @@
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1500);
           showInfoToast('已导出 ' + fileName);
-        } catch (e) { alert('导出失败：' + e.message); }
+        } catch (e) { showAppAlert('导出失败：' + e.message); }
       };
       try {
         const file = new File([blob], fileName, { type: 'text/plain' });
@@ -6054,7 +6106,7 @@
       const status = document.getElementById('readingStatus').value || '在读';
       const note = document.getElementById('readingNote').value.trim();
       if (!bookName) {
-        alert('请输入书名');
+        showAppAlert('请输入书名');
         return;
       }
       const records = getReadingRecords();
@@ -6210,7 +6262,7 @@
       const note = document.getElementById('shoppingNote').value.trim();
       const status = document.getElementById('shoppingStatus').value === 'plan' ? 'plan' : 'bought';
       if (!name) {
-        alert('请输入物品名称');
+        showAppAlert('请输入物品名称');
         return;
       }
       const items = getShoppingItems();
@@ -6688,15 +6740,15 @@
       if (!h) return;
       const date = document.getElementById('fuelDate').value || today;
       if (date > today) {
-        alert('不能记录未来的日期');
+        showAppAlert('不能记录未来的日期');
         return;
       }
       const time = document.getElementById('fuelTime').value.trim();
       const liters = parseFloat(document.getElementById('fuelLiters').value);
       const distance = parseFloat(document.getElementById('fuelDistance').value);
-      if (!time) { alert('请输入加油时间'); return; }
-      if (isNaN(liters) || liters <= 0) { alert('请输入正确的加油量（升）'); return; }
-      if (isNaN(distance) || distance < 0) { alert('请输入正确的行驶公里数'); return; }
+      if (!time) { showAppAlert('请输入加油时间'); return; }
+      if (isNaN(liters) || liters <= 0) { showAppAlert('请输入正确的加油量（升）'); return; }
+      if (isNaN(distance) || distance < 0) { showAppAlert('请输入正确的行驶公里数'); return; }
       if (!h.fuelRecords) h.fuelRecords = {};
       h.fuelRecords[date] = {
         time: time,
@@ -6819,12 +6871,12 @@
       const id = parseInt(document.getElementById('makeupHabitId').value, 10);
       const date = document.getElementById('makeupDate').value;
       const note = document.getElementById('makeupNote').value.trim();
-      if (!date) { alert('请选择补卡日期'); return; }
-      if (date > getTodayStr()) { alert('不能补未来的日期'); return; }
+      if (!date) { showAppAlert('请选择补卡日期'); return; }
+      if (date > getTodayStr()) { showAppAlert('不能补未来的日期'); return; }
       const h = data.modules[moduleId] && data.modules[moduleId].habits.find(x => x.id === id);
       if (!h) return;
       if (h.records.includes(date)) {
-        alert('该日期已经打卡，无需补卡');
+        showAppAlert('该日期已经打卡，无需补卡');
         return;
       }
       h.records.push(date);
@@ -7237,7 +7289,7 @@
       if (!input) return;
       const text = input.value.trim();
       if (!text) {
-        alert('请先写下明天要做的事');
+        showAppAlert('请先写下明天要做的事');
         return;
       }
       const plans = getTomorrowPlans();
@@ -7764,7 +7816,7 @@
         document.execCommand('copy');
         if (done) done();
       } catch(e) {
-        alert('复制失败，请手动复制备份文本');
+        showAppAlert('复制失败，请手动复制备份文本');
       }
       document.body.removeChild(ta);
     }
@@ -7783,7 +7835,7 @@
 
     function pasteBackupFromClipboard() {
       if (!navigator.clipboard || !navigator.clipboard.readText) {
-        alert('当前浏览器不支持读取剪贴板，请用“导入备份”选择文件');
+        showAppAlert('当前浏览器不支持读取剪贴板，请用“导入备份”选择文件');
         return;
       }
       navigator.clipboard.readText().then(text => {
@@ -7791,9 +7843,9 @@
           applyImportedBackup(JSON.parse(text));
           closeBackupModal();
         } catch(err) {
-          alert('导入失败：' + err.message);
+          showAppAlert('导入失败：' + err.message);
         }
-      }).catch(err => alert('读取剪贴板失败：' + err.message));
+      }).catch(err => showAppAlert('读取剪贴板失败：' + err.message));
     }
 
     function copyStatsReport() {
@@ -7950,7 +8002,7 @@
       'calendarOverlay', 'manifestRecordOverlay', 'diagOverlay', 'bodyOverlay',
       'readingOverlay', 'suppDetailOverlay', 'reminderOverlay', 'pinOverlay',
       'navMoreOverlay', 'headerMenuOverlay', 'personalizeOverlay',
-      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay', 'labOverlay'
+      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay', 'labOverlay', 'appAlertOverlay'
     ];
 
     function getVisibleOverlay() {

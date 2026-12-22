@@ -849,6 +849,20 @@
     </div>
   </div>
 
+  <!-- 统一提示弹窗 -->
+  <div class="overlay" id="appAlertOverlay" onclick="closeAppAlert(event)">
+    <div class="modal" role="alertdialog" aria-modal="true" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3>💬 提示</h3>
+        <button class="close" aria-label="关闭" onclick="closeAppAlert()">&times;</button>
+      </div>
+      <div id="appAlertText" style="font-size:13px;line-height:1.75;white-space:pre-wrap"></div>
+      <div class="modal-actions">
+        <button class="btn-primary" onclick="closeAppAlert()">知道了</button>
+      </div>
+    </div>
+  </div>
+
   <script src="main.js"></script>
 </body>
 </html>
