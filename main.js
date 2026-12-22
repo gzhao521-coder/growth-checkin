@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v132';
+    const APP_VERSION = 'v133';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -128,7 +128,7 @@
     // v130：健身计划 v2 给老用户补动作（只在缺失时加），用这个标记走静默保存
     let fitnessPlanMigrated = false;
     // 健身计划版本：v130 起含 俯卧撑/弓步蹲/快走/4×4间歇/拉伸
-    const FITNESS_PLAN_VERSION = 2;
+    const FITNESS_PLAN_VERSION = 3;
 
     // ========== IndexedDB 封装 ==========
     const DB_NAME = 'growth-checkin-db';
@@ -1071,16 +1071,20 @@
       // ===== 健身计划 v2（v130）：给老用户补上新增动作（只在缺失时加，不动已有动作和记录） =====
       if (data.modules.fitness && Array.isArray(data.modules.fitness.habits) && data.modules.fitness.planVersion !== FITNESS_PLAN_VERSION) {
         const fitnessExtras = [
-          { id: 105, name: '俯卧撑', icon: '💪', type: 'daily', records: [], note: '双手略宽于肩、身体成一条直线；太难就手扶墙或桌沿。力量日做 3 组×6–12 次，组间 60–90 秒，每组留 2 次余力。' },
-          { id: 106, name: '弓步蹲', icon: '🤸', type: 'daily', records: [], note: '向前迈一大步下蹲，前膝约 90°、后膝接近地面；每侧 8–10 次×2 组，可扶墙保平衡。力量日做。' },
-          { id: 107, name: '快走', icon: '🚶', type: 'daily', records: [], note: '20–40 分钟，微微喘、能说话不能唱歌。力量日以外的日子做，每周累计 150–300 分钟。' },
-          { id: 108, name: '4×4 间歇', icon: '🔥', type: 'daily', records: [], note: '快走爬坡 / 开合跳 / 爬楼 4 分钟（高强度）＋慢走 2 分钟，循环 4 组≈24 分钟。每周 1–2 次，体力好时做；有心血管问题先问医生。' },
-          { id: 109, name: '拉伸', icon: '🧘', type: 'daily', records: [], note: '夜班 / 下夜班或休息日：全身拉伸 10 分钟；睡眠不足 6 小时、生病当天只做这个或散步。' }
+          { id: 105, name: '俯卧撑', icon: '💪', type: 'daily', weeklyTarget: 3, records: [], note: '双手略宽于肩、身体成一条直线；太难就手扶墙或桌沿。力量日做 3 组×6–12 次，组间 60–90 秒，每组留 2 次余力。' },
+          { id: 106, name: '弓步蹲', icon: '🤸', type: 'daily', weeklyTarget: 3, records: [], note: '向前迈一大步下蹲，前膝约 90°、后膝接近地面；每侧 8–10 次×2 组，可扶墙保平衡。力量日做。' },
+          { id: 107, name: '快走', icon: '🚶', type: 'daily', weeklyTarget: 5, records: [], note: '20–40 分钟，微微喘、能说话不能唱歌。力量日以外的日子做，每周累计 150–300 分钟。' },
+          { id: 108, name: '4×4 间歇', icon: '🔥', type: 'daily', weeklyTarget: 2, records: [], note: '快走爬坡 / 开合跳 / 爬楼 4 分钟（高强度）＋慢走 2 分钟，循环 4 组≈24 分钟。每周 1–2 次，体力好时做；有心血管问题先问医生。' },
+          { id: 109, name: '拉伸', icon: '🧘', type: 'daily', weeklyTarget: 3, records: [], note: '夜班 / 下夜班或休息日：全身拉伸 10 分钟；睡眠不足 6 小时、生病当天只做这个或散步。' }
         ];
         fitnessExtras.forEach(function (h) {
           if (!data.modules.fitness.habits.some(function (x) { return x && x.name === h.name; })) {
             data.modules.fitness.habits.push(JSON.parse(JSON.stringify(h)));
           }
+        });
+        const weeklyTargets = { '俯卧撑': 3, '弓步蹲': 3, '快走': 5, '4×4 间歇': 2, '拉伸': 3 };
+        data.modules.fitness.habits.forEach(function (h) {
+          if (h && weeklyTargets[h.name] !== undefined && !h.weeklyTarget) h.weeklyTarget = weeklyTargets[h.name];
         });
         data.modules.fitness.planVersion = FITNESS_PLAN_VERSION;
         fitnessPlanMigrated = true;
@@ -1362,7 +1366,7 @@
         const mod = data.modules[modId];
         if (!mod || !Array.isArray(mod.habits)) continue;
         for (const h of mod.habits) {
-          if (h.type === 'daily' && !h.records.includes(todayStr)) return true;
+          if (h.type === 'daily' && !isWeeklyGoal(h) && !h.records.includes(todayStr)) return true;
           if (h.type === 'period' && isPeriodDay(h, todayStr) && !h.records.includes(todayStr)) return true;
           if (h.type === 'cycle' && isCycleCheckable(h, getCycleState(h, todayStr)) && !h.records.includes(todayStr)) return true;
         }
@@ -1791,11 +1795,11 @@
               { id: 102, name: '深蹲', icon: '🦵', type: 'daily', records: [], note: '双脚与肩同宽，屁股往后坐，膝盖不超过脚尖太多，蹲到大腿与地面平行。每天3组×15个。可抱水桶/米袋负重。' },
               { id: 103, name: '臀桥', icon: '🍑', type: 'daily', records: [], note: '仰卧屈膝，脚掌踩地，用臀部力量把身体顶起，肩背贴床，成一条直线。顶端夹臀停2秒→缓慢放下。每天3组×15个。' },
               { id: 104, name: '平板支撑', icon: '📐', type: 'daily', records: [], note: '前臂支撑，身体成一条直线，不塌腰不撅屁股。每次30秒，每天3次。能做到1分钟后再进阶。睡眠不足6小时时跳过。' },
-              { id: 105, name: '俯卧撑', icon: '💪', type: 'daily', records: [], note: '双手略宽于肩、身体成一条直线；太难就手扶墙或桌沿。力量日做 3 组×6–12 次，组间 60–90 秒，每组留 2 次余力。' },
-              { id: 106, name: '弓步蹲', icon: '🤸', type: 'daily', records: [], note: '向前迈一大步下蹲，前膝约 90°、后膝接近地面；每侧 8–10 次×2 组，可扶墙保平衡。力量日做。' },
-              { id: 107, name: '快走', icon: '🚶', type: 'daily', records: [], note: '20–40 分钟，微微喘、能说话不能唱歌。力量日以外的日子做，每周累计 150–300 分钟。' },
-              { id: 108, name: '4×4 间歇', icon: '🔥', type: 'daily', records: [], note: '快走爬坡 / 开合跳 / 爬楼 4 分钟（高强度）＋慢走 2 分钟，循环 4 组≈24 分钟。每周 1–2 次，体力好时做；有心血管问题先问医生。' },
-              { id: 109, name: '拉伸', icon: '🧘', type: 'daily', records: [], note: '夜班 / 下夜班或休息日：全身拉伸 10 分钟；睡眠不足 6 小时、生病当天只做这个或散步。' }
+              { id: 105, name: '俯卧撑', icon: '💪', type: 'daily', weeklyTarget: 3, records: [], note: '双手略宽于肩、身体成一条直线；太难就手扶墙或桌沿。力量日做 3 组×6–12 次，组间 60–90 秒，每组留 2 次余力。' },
+              { id: 106, name: '弓步蹲', icon: '🤸', type: 'daily', weeklyTarget: 3, records: [], note: '向前迈一大步下蹲，前膝约 90°、后膝接近地面；每侧 8–10 次×2 组，可扶墙保平衡。力量日做。' },
+              { id: 107, name: '快走', icon: '🚶', type: 'daily', weeklyTarget: 5, records: [], note: '20–40 分钟，微微喘、能说话不能唱歌。力量日以外的日子做，每周累计 150–300 分钟。' },
+              { id: 108, name: '4×4 间歇', icon: '🔥', type: 'daily', weeklyTarget: 2, records: [], note: '快走爬坡 / 开合跳 / 爬楼 4 分钟（高强度）＋慢走 2 分钟，循环 4 组≈24 分钟。每周 1–2 次，体力好时做；有心血管问题先问医生。' },
+              { id: 109, name: '拉伸', icon: '🧘', type: 'daily', weeklyTarget: 3, records: [], note: '夜班 / 下夜班或休息日：全身拉伸 10 分钟；睡眠不足 6 小时、生病当天只做这个或散步。' }
             ]
           },
           finance: { 
@@ -1922,6 +1926,7 @@
       }
       if (mod.habits) {
         for (const h of mod.habits) {
+          if (isWeeklyGoal(h)) { if (getWeeklyDone(h) < h.weeklyTarget) return true; continue; }
           if (h.type === 'daily' && !h.records.includes(today)) return true;
           if (h.type === 'period' && isPeriodDay(h, today) && !h.records.includes(today)) return true;
           if (h.type === 'cycle' && isCycleCheckable(h, getCycleState(h, today)) && !h.records.includes(today)) return true;
@@ -3341,11 +3346,21 @@
       return dates;
     }
 
+    function isWeeklyGoal(h) {
+      return !!(h && h.weeklyTarget && h.type !== 'cycle' && h.type !== 'period');
+    }
+
+    function getWeeklyDone(h) {
+      const days = getWeekDates();
+      return (h.records || []).filter(function (d) { return days.indexOf(d) !== -1; }).length;
+    }
+
     function getWeeklyHabitStats(days) {
       let need = 0, done = 0;
       for (const mod of Object.values(data.modules)) {
         if (!mod || !Array.isArray(mod.habits)) continue;
         for (const h of mod.habits) {
+          if (isWeeklyGoal(h)) continue;
           for (const date of days) {
             if (h.type === 'daily') {
               need++;
@@ -3482,7 +3497,7 @@
       for (const mod of Object.values(data.modules)) {
         if (mod && Array.isArray(mod.habits)) {
           for (const h of mod.habits) {
-            if (h.type === 'daily') dailyHabits.push(h);
+            if (h.type === 'daily' && !isWeeklyGoal(h)) dailyHabits.push(h);
           }
         }
       }
@@ -3657,7 +3672,7 @@
       for (const mod of Object.values(data.modules)) {
         if (mod && Array.isArray(mod.habits)) {
           for (const h of mod.habits) {
-            if (h.type === 'daily') dailyHabits.push(h);
+            if (h.type === 'daily' && !isWeeklyGoal(h)) dailyHabits.push(h);
           }
         }
       }
@@ -5961,14 +5976,19 @@
       }
       const meta = card.querySelector('.meta');
       if (meta) {
-        const streak = getStreak(h.records);
-        meta.innerHTML = `<span>${h.records.length} 天已坚持</span>` + (streak > 0 ? `<span>·</span><span class="streak">${streak} 天</span>` : '');
+        if (isWeeklyGoal(h)) {
+          meta.innerHTML = `<span>本周 ${getWeeklyDone(h)}/${h.weeklyTarget} 次</span>`;
+        } else {
+          const streak = getStreak(h.records);
+          meta.innerHTML = `<span>${h.records.length} 天已坚持</span>` + (streak > 0 ? `<span>·</span><span class="streak">${streak} 天</span>` : '');
+        }
       }
       const badges = card.querySelector('.achievement-badges');
       if (badges) badges.innerHTML = renderHabitAchievementBadgesHtml(h);
       const container = document.getElementById('moduleContent');
       let modNeed = 0, modDone = 0;
       for (const x of data.modules[moduleId].habits) {
+        if (isWeeklyGoal(x)) continue;
         if (x.type === 'cycle') {
           modNeed++;
           const state = getCycleState(x, today);
@@ -6033,7 +6053,7 @@
       for (const mod of Object.values(data.modules)) {
         if (mod && Array.isArray(mod.habits)) {
           for (const h of mod.habits) {
-            if (h.type === 'daily') dailyHabits.push(h);
+            if (h.type === 'daily' && !isWeeklyGoal(h)) dailyHabits.push(h);
           }
         }
       }
@@ -6220,9 +6240,21 @@
       const day = now.getDay() || 7;
       const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - day + 1);
       let need = 0, done = 0;
+      // 每周目标类（weeklyTarget）：按「本周完成 x / 目标」算一次，不再按天重复计入
+      const weekDays = [];
+      for (let d = new Date(monday); d <= now; d.setDate(d.getDate() + 1)) {
+        weekDays.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'));
+      }
+      habits.forEach(h => {
+        if (!isWeeklyGoal(h)) return;
+        need += h.weeklyTarget;
+        const wd = h.records.filter(x => weekDays.indexOf(x) !== -1).length;
+        done += Math.min(wd, h.weeklyTarget);
+      });
       for (let d = new Date(monday); d <= now; d.setDate(d.getDate() + 1)) {
         const ds = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
         habits.forEach(h => {
+          if (isWeeklyGoal(h)) return;
           if (h.type === 'cycle') {
             if (isCycleCheckable(h, getCycleState(h, ds))) {
               need++;
@@ -6235,7 +6267,7 @@
           if (h.records.includes(ds)) done++;
         });
       }
-      return { need: need, done: done, pct: need ? Math.round(done / need * 100) : 0 };
+      return { need: need, done: done, pct: need ? Math.min(100, Math.round(done / need * 100)) : 0 };
     }
 
     function renderWeeklyRateHtml(moduleId) {
@@ -6486,6 +6518,10 @@
 
       let modNeed = 0, modDone = 0;
       const habitHtml = mod.habits.map(h => {
+        if (isWeeklyGoal(h)) {
+          const isDone = h.records.includes(today);
+          return renderDailyItem(moduleId, h, isDone, 0);
+        }
         if (h.type === 'cycle') {
           modNeed++;
           const state = getCycleState(h, today);
@@ -6563,8 +6599,9 @@
             <div class="name">${escapeHtml(h.name)}</div>
             <div class="achievement-badges" data-habit="${h.id}">${renderHabitAchievementBadgesHtml(h)}</div>
             <div class="meta">
-              <span>${h.records.length} 天已坚持</span>
-              ${streak > 0 ? '<span>·</span><span class="streak">' + streak + ' 天</span>' : ''}
+              ${isWeeklyGoal(h)
+                ? `<span>本周 ${getWeeklyDone(h)}/${h.weeklyTarget} 次</span>`
+                : `<span>${h.records.length} 天已坚持</span>${streak > 0 ? '<span>·</span><span class="streak">' + streak + ' 天</span>' : ''}`}
               <span class="habit-actions" onclick="event.stopPropagation()">
                 ${makeupBtn}
                 <button class="edit-btn" onclick="openHabitEdit('${moduleId}', ${h.id})" title="编辑">✏️</button>
@@ -6850,6 +6887,7 @@
         if (!mod.habits) continue;
         totalHabits += mod.habits.length;
         for (const h of mod.habits) {
+          if (isWeeklyGoal(h)) continue;
           if (h.type === 'cycle') {
             totalNeed++;
             const state = getCycleState(h, dateStr);
@@ -6941,6 +6979,7 @@
         if (!mod || !Array.isArray(mod.habits)) continue;
         const cfg = MODULE_CONFIG[modId];
         for (const h of mod.habits) {
+          if (isWeeklyGoal(h)) continue;
           let due = false;
           if (h.type === 'cycle') {
             const state = getCycleState(h, dateStr);
