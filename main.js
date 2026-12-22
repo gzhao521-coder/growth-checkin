@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v131';
+    const APP_VERSION = 'v132';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -2875,6 +2875,41 @@
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
       }, 0);
+    }
+
+    async function shareBackupFile() {
+      const payload = {
+        app: 'growth-checkin',
+        version: APP_VERSION,
+        exportedAt: new Date().toISOString(),
+        data: data
+      };
+      payload.checksum = simpleHash(JSON.stringify(payload.data));
+      try { localStorage.setItem(BACKUP_PROMPT_KEY, String(Date.now())); } catch(e) {}
+      const text = JSON.stringify(payload, null, 2);
+      const fileName = '成长打卡备份_' + getTodayStr() + '.json';
+      try {
+        const file = new File([text], fileName, { type: 'application/json' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: '成长打卡备份', text: '成长 App 备份 ' + getTodayStr() });
+          showInfoToast('备份文件已分享');
+          return;
+        }
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+      }
+      // 不支持文件分享（桌面浏览器等）→ 退回下载
+      try {
+        const blob = new Blob([text], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 0);
+        showInfoToast('此设备不支持分享，已改为下载备份文件');
+      } catch (e) { alert('分享失败：' + e.message); }
     }
 
     function importBackupFile(event) {

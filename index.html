@@ -343,11 +343,12 @@
         <div class="backup-section-title">手动备份</div>
         <div class="backup-actions">
           <button class="backup-btn primary" onclick="exportBackup()">📤 导出备份</button>
+<button class="backup-btn" onclick="shareBackupFile()">📲 分享备份文件</button>
           <button class="backup-btn" onclick="document.getElementById('backupFileInput').click()">📥 导入备份</button>
           <button class="backup-btn" onclick="copyBackupToClipboard()">📋 复制备份文本</button>
           <button class="backup-btn" onclick="pasteBackupFromClipboard()">📋 从剪贴板导入</button>
         </div>
-        <p class="backup-hint">导出 JSON 保存到手机或电脑，也可以复制备份文本发到微信/文件传输助手，换设备时粘贴导入。</p>
+        <p class="backup-hint">导出 JSON 保存到手机或电脑；手机可点「📲 分享备份文件」直接发到微信/文件传输助手，换设备时导入或粘贴。</p>
       </div>
       <div class="backup-section">
         <div class="backup-section-title">🔒 加密备份（更安全）</div>
