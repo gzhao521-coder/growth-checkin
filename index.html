@@ -146,6 +146,7 @@
       <div class="header-menu-grid">
         <button class="header-menu-item" onclick="closeHeaderMenu(); openOnboarding(1)"><span class="header-menu-icon">🧭</span><span>新手引导</span></button>
         <button class="header-menu-item" onclick="closeHeaderMenu(); openGlobalSearch()"><span class="header-menu-icon">🔍</span><span>搜索</span></button>
+        <button class="header-menu-item" onclick="closeHeaderMenu(); openInstallGuide()"><span class="header-menu-icon">📲</span><span>安装到桌面</span></button>
         <button class="header-menu-item" onclick="closeHeaderMenu(); forceRefresh()"><span class="header-menu-icon">🔄</span><span>刷新</span></button>
         <button class="header-menu-item" onclick="closeHeaderMenu(); toggleBgMotion()"><span class="header-menu-icon">🌌</span><span id="bgMotionLabel">背景动态</span></button>
         <button class="header-menu-item" onclick="closeHeaderMenu(); openPersonalizeModal()"><span class="header-menu-icon">🎨</span><span>个性化</span></button>
@@ -904,6 +905,20 @@
       <div id="globalSearchResults" style="max-height:58vh;overflow-y:auto"></div>
       <div class="modal-actions">
         <button class="btn-primary" onclick="closeGlobalSearch()">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 安装到桌面引导 -->
+  <div class="overlay" id="installOverlay" onclick="closeInstallGuide(event)">
+    <div class="modal" role="dialog" aria-modal="true" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3>📲 安装到桌面</h3>
+        <button class="close" aria-label="关闭" onclick="closeInstallGuide()">&times;</button>
+      </div>
+      <div id="installGuideBody"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeInstallGuide()">关闭</button>
       </div>
     </div>
   </div>

@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v144';
+    const APP_VERSION = 'v145';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -1911,6 +1911,63 @@
           const el = document.querySelector('.supplement-item[data-id="' + r.id + '"]');
           if (el) { el.scrollIntoView({ block: 'center' }); el.style.outline = '2px solid var(--primary)'; setTimeout(function () { el.style.outline = ''; }, 1800); }
         }, 350);
+      }
+    }
+
+    // ========== 安装到桌面引导（v145）==========
+    let deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+    });
+    window.addEventListener('appinstalled', function () {
+      deferredInstallPrompt = null;
+      showInfoToast('已安装到桌面 🎉');
+    });
+
+    function isAppStandalone() {
+      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    }
+
+    function openInstallGuide() {
+      const body = document.getElementById('installGuideBody');
+      if (!body) return;
+      if (isAppStandalone()) {
+        body.innerHTML = '<div style="font-size:13px;line-height:1.8"><p>✅ 你已经在用安装版（从桌面图标打开）。</p><p style="color:var(--text2)">桌面独立窗口、离线可用；如果没有桌面图标，还是可以从浏览器菜单「添加到主屏幕」。</p></div>';
+      } else {
+        body.innerHTML = `<div style="font-size:13px;line-height:1.8">
+          <p>把「成长」添加到手机桌面，像 App 一样全屏打开，断网也能用。</p>
+          ${deferredInstallPrompt ? '<button class="btn-primary" style="width:100%;margin:6px 0 10px" onclick="triggerAppInstall()">📲 立即安装</button>' : ''}
+          <div style="background:var(--card);border-radius:10px;padding:10px 12px;margin:6px 0">
+            <b>🤖 Android（Chrome / Edge）</b><br>
+            打开右上角 <b>⋮</b> 菜单 → <b>添加到主屏幕</b> 或 <b>安装应用</b> → 确认
+          </div>
+          <div style="background:var(--card);border-radius:10px;padding:10px 12px;margin:6px 0">
+            <b>🍎 iPhone（Safari）</b><br>
+            点底部 <b>分享</b> 按钮 → 向下滑找到 <b>添加到主屏幕</b> → 右上角 <b>添加</b>
+          </div>
+          <p style="color:var(--text2);font-size:12px">安装后从桌面图标打开；数据仍保存在本机，记得定期到「备份」导出。</p>
+        </div>`;
+      }
+      document.getElementById('installOverlay').classList.add('show');
+    }
+
+    function closeInstallGuide(e) {
+      if (e && e.target !== document.getElementById('installOverlay')) return;
+      document.getElementById('installOverlay').classList.remove('show');
+    }
+
+    async function triggerAppInstall() {
+      const p = deferredInstallPrompt;
+      if (!p) { showInfoToast('当前浏览器没有可直接安装的弹窗，请按下面步骤手动添加到主屏幕'); openInstallGuide(); return; }
+      deferredInstallPrompt = null;
+      try {
+        await p.prompt();
+        const choice = p.userChoice ? await p.userChoice : null;
+        if (choice && choice.outcome === 'accepted') showInfoToast('正在安装到桌面…');
+        else showInfoToast('已取消安装');
+      } catch (e) {
+        showAppAlert('安装失败：' + e.message);
       }
     }
 
@@ -8348,7 +8405,7 @@
       'calendarOverlay', 'manifestRecordOverlay', 'diagOverlay', 'bodyOverlay',
       'readingOverlay', 'suppDetailOverlay', 'reminderOverlay', 'pinOverlay',
       'navMoreOverlay', 'headerMenuOverlay', 'personalizeOverlay',
-      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay', 'labOverlay', 'appAlertOverlay', 'ingredientOverlay', 'appConfirmOverlay', 'searchOverlay'
+      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay', 'labOverlay', 'appAlertOverlay', 'ingredientOverlay', 'appConfirmOverlay', 'searchOverlay', 'installOverlay'
     ];
 
     function getVisibleOverlay() {
