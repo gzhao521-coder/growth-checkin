@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v133';
+    const APP_VERSION = 'v134';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -493,6 +493,7 @@
     let skipCardEntryAnim = false;
     const REMINDER_KEY = LS_KEY + '_reminders';
     const PIN_KEY = LS_KEY + '_pin';
+    const PIN_FAIL_KEY = PIN_KEY + '_fail';
     let reminderTimer = null;
     let appUnlocked = true;
 
@@ -1522,16 +1523,72 @@
       setTimeout(() => input && input.focus(), 100);
     }
 
-    function unlockApp() {
+    // ---------- PIN 哈希与试错锁定（v134）----------
+    function bytesToHex(bytes) {
+      return Array.from(bytes).map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    }
+    function hexToBytes(hex) {
+      const out = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+      return out;
+    }
+    function isHashedPin(stored) {
+      try { const o = JSON.parse(stored); return !!(o && o.v === 2 && o.salt && o.hash); } catch (e) { return false; }
+    }
+    async function hashPinValue(pin, saltHex) {
+      if (!crypto.subtle) throw new Error('crypto.subtle 不可用');
+      const enc = new TextEncoder();
+      const salt = saltHex ? hexToBytes(saltHex) : crypto.getRandomValues(new Uint8Array(16));
+      const key = await crypto.subtle.importKey('raw', enc.encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: 100000, hash: 'SHA-256' }, key, 256);
+      return { salt: bytesToHex(salt), hash: bytesToHex(new Uint8Array(bits)) };
+    }
+    async function verifyPinValue(pin, stored) {
+      if (isHashedPin(stored)) {
+        const o = JSON.parse(stored);
+        const h = await hashPinValue(pin, o.salt);
+        return h.hash === o.hash;
+      }
+      return pin === stored;   // 旧版明文（会在解锁成功后自动升级成哈希）
+    }
+    function getPinFailState() {
+      try { return JSON.parse(localStorage.getItem(PIN_FAIL_KEY)) || { count: 0, until: 0 }; } catch (e) { return { count: 0, until: 0 }; }
+    }
+    function setPinFailState(st) { try { localStorage.setItem(PIN_FAIL_KEY, JSON.stringify(st)); } catch (e) {} }
+    function clearPinFailState() { try { localStorage.removeItem(PIN_FAIL_KEY); } catch (e) {} }
+
+    async function unlockApp() {
       const input = document.getElementById('lockPinInput');
-      const pin = localStorage.getItem(PIN_KEY);
-      if (!pin) return;
-      if (input.value !== pin) {
-        input.value = '';
-        input.focus();
-        showInfoToast('PIN 不正确，请重试');
+      const stored = localStorage.getItem(PIN_KEY);
+      if (!stored) return;
+      const now = Date.now();
+      const fs = getPinFailState();
+      if (fs.until && now < fs.until) {
+        const left = Math.ceil((fs.until - now) / 1000);
+        showInfoToast('试错太多，请 ' + left + ' 秒后再试');
         return;
       }
+      const val = input.value;
+      let ok = false;
+      try { ok = await verifyPinValue(val, stored); } catch (e) { ok = (val === stored); }
+      if (!ok) {
+        const count = (fs.count || 0) + 1;
+        let until = 0;
+        if (count >= 5) { until = Date.now() + 30000; }
+        setPinFailState({ count: count >= 5 ? 0 : count, until: until });
+        input.value = '';
+        input.focus();
+        showInfoToast(count >= 5 ? 'PIN 连错 5 次，已锁定 30 秒' : 'PIN 不正确，请重试（再错 ' + (5 - count) + ' 次将锁定 30 秒）');
+        return;
+      }
+      // 旧版明文 PIN → 解锁成功后顺手升级为 PBKDF2 哈希
+      if (!isHashedPin(stored)) {
+        try {
+          const h = await hashPinValue(val);
+          localStorage.setItem(PIN_KEY, JSON.stringify({ v: 2, salt: h.salt, hash: h.hash }));
+        } catch (e) {}
+      }
+      clearPinFailState();
       appUnlocked = true;
       document.getElementById('lockOverlay').style.display = 'none';
     }
@@ -1550,14 +1607,15 @@
       document.getElementById('pinOverlay').classList.remove('show');
     }
 
-    function savePinSettings() {
-      const currentPin = localStorage.getItem(PIN_KEY) || '';
+    async function savePinSettings() {
+      const stored = localStorage.getItem(PIN_KEY) || '';
       const currentInput = document.getElementById('pinCurrent').value;
       const newPin = document.getElementById('pinNew').value;
       const confirmPin = document.getElementById('pinConfirm').value;
-      if (currentPin && currentInput !== currentPin) {
-        alert('当前 PIN 不正确');
-        return;
+      if (stored) {
+        let curOk = false;
+        try { curOk = await verifyPinValue(currentInput, stored); } catch (e) { curOk = (currentInput === stored); }
+        if (!curOk) { alert('当前 PIN 不正确'); return; }
       }
       if (newPin || confirmPin) {
         if (!/^\d{4,6}$/.test(newPin)) {
@@ -1568,10 +1626,15 @@
           alert('两次输入的新 PIN 不一致');
           return;
         }
-        localStorage.setItem(PIN_KEY, newPin);
-        showInfoToast('PIN 已设置，下次打开需要解锁');
+        try {
+          const h = await hashPinValue(newPin);
+          localStorage.setItem(PIN_KEY, JSON.stringify({ v: 2, salt: h.salt, hash: h.hash }));
+        } catch (e) { alert('设置 PIN 失败：' + e.message); return; }
+        clearPinFailState();
+        showInfoToast('PIN 已设置（已哈希保存），下次打开需要解锁');
       } else {
         localStorage.removeItem(PIN_KEY);
+        clearPinFailState();
         appUnlocked = true;
         showInfoToast('PIN 保护已关闭');
       }
