@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v140';
+    const APP_VERSION = 'v141';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -1376,7 +1376,7 @@
         const mod = data.modules[modId];
         if (!mod || !Array.isArray(mod.habits)) continue;
         for (const h of mod.habits) {
-          if (h.type === 'daily' && !isWeeklyGoal(h) && !h.records.includes(todayStr)) return true;
+          if (h.type === 'daily' && !isWeeklyGoal(h) && !isHabitSkipped(h, todayStr) && !h.records.includes(todayStr)) return true;
           if (h.type === 'period' && isPeriodDay(h, todayStr) && !h.records.includes(todayStr)) return true;
           if (h.type === 'cycle' && isCycleCheckable(h, getCycleState(h, todayStr)) && !h.records.includes(todayStr)) return true;
         }
@@ -1975,16 +1975,19 @@
       return map[state] || 'rest';
     }
 
-    function getStreak(records) {
+    function getStreak(records, skipRecords) {
       if (!records || !records.length) return 0;
       const set = new Set(records);
+      const skips = new Set(skipRecords || []);
       let d = new Date();
       let streak = 0;
       const todayStr = getTodayStr();
       if (!set.has(todayStr)) { d.setDate(d.getDate() - 1); }
-      while (true) {
+      let guard = 0;
+      while (guard++ < 4000) {
         const s = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
         if (set.has(s)) { streak++; d.setDate(d.getDate() - 1); }
+        else if (skips.has(s)) { d.setDate(d.getDate() - 1); }   // 跳过日：不断签，也不加天数
         else break;
       }
       return streak;
@@ -2155,6 +2158,7 @@
       if (mod.habits) {
         for (const h of mod.habits) {
           if (isWeeklyGoal(h)) { if (getWeeklyDone(h) < h.weeklyTarget) return true; continue; }
+          if (isHabitSkipped(h, today)) continue;
           if (h.type === 'daily' && !h.records.includes(today)) return true;
           if (h.type === 'period' && isPeriodDay(h, today) && !h.records.includes(today)) return true;
           if (h.type === 'cycle' && isCycleCheckable(h, getCycleState(h, today)) && !h.records.includes(today)) return true;
@@ -3583,6 +3587,24 @@
       return (h.records || []).filter(function (d) { return days.indexOf(d) !== -1; }).length;
     }
 
+    function isHabitSkipped(h, dateStr) {
+      return !!(h && Array.isArray(h.skipRecords) && h.skipRecords.includes(dateStr));
+    }
+
+    function toggleHabitSkip(moduleId, id) {
+      const h = data.modules[moduleId] && data.modules[moduleId].habits.find(x => x.id === id);
+      if (!h) return;
+      if (h.records.includes(today)) { showInfoToast('今天已经打卡，不用跳过；要重来先取消打卡'); return; }
+      if (!Array.isArray(h.skipRecords)) h.skipRecords = [];
+      const i = h.skipRecords.indexOf(today);
+      if (i >= 0) { h.skipRecords.splice(i, 1); showInfoToast('已取消今天的跳过'); }
+      else { h.skipRecords.push(today); showInfoToast('💤 今天已跳过，不算断签（不影响连续天数）'); }
+      saveData();
+      renderModule(activeModule);
+      updateTotalStats();
+      renderNav();
+    }
+
     function getWeeklyHabitStats(days) {
       let need = 0, done = 0;
       for (const mod of Object.values(data.modules)) {
@@ -3590,6 +3612,7 @@
         for (const h of mod.habits) {
           if (isWeeklyGoal(h)) continue;
           for (const date of days) {
+            if (isHabitSkipped(h, date)) continue;
             if (h.type === 'daily') {
               need++;
               if (h.records.includes(date)) done++;
@@ -6668,7 +6691,7 @@
         if (isWeeklyGoal(h)) {
           meta.innerHTML = `<span>本周 ${getWeeklyDone(h)}/${h.weeklyTarget} 次</span>`;
         } else {
-          const streak = getStreak(h.records);
+          const streak = getStreak(h.records, h.skipRecords);
           meta.innerHTML = `<span>${h.records.length} 天已坚持</span>` + (streak > 0 ? `<span>·</span><span class="streak">${streak} 天</span>` : '');
         }
       }
@@ -6678,6 +6701,7 @@
       let modNeed = 0, modDone = 0;
       for (const x of data.modules[moduleId].habits) {
         if (isWeeklyGoal(x)) continue;
+        if (isHabitSkipped(x, today)) continue;
         if (x.type === 'cycle') {
           modNeed++;
           const state = getCycleState(x, today);
@@ -6707,7 +6731,7 @@
 
     function checkHabitAchievements(h) {
       if (!data.achievements) data.achievements = {};
-      const streak = getStreak(h.records);
+      const streak = getStreak(h.records, h.skipRecords);
       const unlocked = data.achievements[h.id] || [];
       const newly = ACHIEVEMENT_MILESTONES.filter(m => streak >= m && !unlocked.includes(m));
       if (newly.length) {
@@ -6751,7 +6775,7 @@
         return;
       }
       listEl.innerHTML = dailyHabits.map(h => {
-        const streak = getStreak(h.records);
+        const streak = getStreak(h.records, h.skipRecords);
         const unlocked = (data.achievements && data.achievements[h.id]) || [];
         const next = ACHIEVEMENT_MILESTONES.find(m => !unlocked.includes(m));
         return `
@@ -6777,6 +6801,7 @@
         if (h.notes) delete h.notes[today];
       } else {
         h.records.push(today);
+        if (Array.isArray(h.skipRecords)) { const si = h.skipRecords.indexOf(today); if (si >= 0) h.skipRecords.splice(si, 1); }
         if (note && h.notes !== undefined) h.notes[today] = note;
       }
       saveData();
@@ -6944,6 +6969,7 @@
         const ds = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
         habits.forEach(h => {
           if (isWeeklyGoal(h)) return;
+          if (isHabitSkipped(h, ds)) return;
           if (h.type === 'cycle') {
             if (isCycleCheckable(h, getCycleState(h, ds))) {
               need++;
@@ -7223,8 +7249,8 @@
           return renderPeriodItem(moduleId, h, isDue, isDone);
         } else {
           const isDone = h.records.includes(today);
-          modNeed++; if (isDone) modDone++;
-          const streak = getStreak(h.records);
+          if (!isHabitSkipped(h, today)) { modNeed++; if (isDone) modDone++; }
+          const streak = getStreak(h.records, h.skipRecords);
           return renderDailyItem(moduleId, h, isDone, streak);
         }
       }).join('');
@@ -7275,6 +7301,7 @@
 
     function renderDailyItem(moduleId, h, isDone, streak) {
       const isFuel = h.name === '加油';
+      const isSkipped = isHabitSkipped(h, today);
       const fuelMeta = isFuel ? renderFuelMetaHtml(h) : '';
       const makeupBtn = isFuel ? '' : `<button class="makeup-btn" onclick="openMakeupModal('${moduleId}', ${h.id})" title="补卡">↩</button>`;
       // 有 remark 字段就用它（哪怕是空字符串，表示"用户清空了备注"）；没有才回退默认文案
@@ -7282,7 +7309,7 @@
       // 手机上原来一行塞了 图标+文字+打卡+补卡+编辑+删除，文字列被挤成 68px，
       // 名称/奖杯/天数/备注只能各占一行，整张卡变成竖条。这里把次要操作收进 meta 行右侧。
       return `
-        <div class="habit-card ${isDone ? 'done' : ''}" data-module="${moduleId}" data-id="${h.id}">
+        <div class="habit-card ${isDone ? 'done' : ''} ${isSkipped ? 'skipped' : ''}" data-module="${moduleId}" data-id="${h.id}">
           <div class="icon">${h.icon}</div>
           <div class="habit-info" onclick="showCalendar('${moduleId}', ${h.id})" style="cursor:pointer">
             <div class="name">${escapeHtml(h.name)}</div>
@@ -7291,8 +7318,10 @@
               ${isWeeklyGoal(h)
                 ? `<span>本周 ${getWeeklyDone(h)}/${h.weeklyTarget} 次</span>`
                 : `<span>${h.records.length} 天已坚持</span>${streak > 0 ? '<span>·</span><span class="streak">' + streak + ' 天</span>' : ''}`}
+              ${isSkipped ? '<span>·</span><span class="streak">💤 今日已跳过</span>' : ''}
               <span class="habit-actions" onclick="event.stopPropagation()">
                 ${makeupBtn}
+                ${isWeeklyGoal(h) ? '' : `<button class="makeup-btn" onclick="toggleHabitSkip('${moduleId}', ${h.id})" title="${isSkipped ? '取消今天的跳过' : '今天跳过（不算断签）'}">${isSkipped ? '↩️' : '💤'}</button>`}
                 <button class="edit-btn" onclick="openHabitEdit('${moduleId}', ${h.id})" title="编辑">✏️</button>
                 <button class="del-btn" onclick="deleteHabit('${moduleId}', ${h.id})" title="删除">×</button>
               </span>
@@ -7578,6 +7607,7 @@
         totalHabits += mod.habits.length;
         for (const h of mod.habits) {
           if (isWeeklyGoal(h)) continue;
+          if (isHabitSkipped(h, dateStr)) continue;
           if (h.type === 'cycle') {
             totalNeed++;
             const state = getCycleState(h, dateStr);
@@ -7643,7 +7673,7 @@
       for (const mod of Object.values(data.modules)) {
         if (!mod || !Array.isArray(mod.habits)) continue;
         for (const h of mod.habits) {
-          const s = getStreak(h.records);
+          const s = getStreak(h.records, h.skipRecords);
           if (s > bestStreak) { bestStreak = s; bestHabit = h; }
         }
       }
@@ -7670,6 +7700,7 @@
         const cfg = MODULE_CONFIG[modId];
         for (const h of mod.habits) {
           if (isWeeklyGoal(h)) continue;
+          if (isHabitSkipped(h, dateStr)) continue;
           let due = false;
           if (h.type === 'cycle') {
             const state = getCycleState(h, dateStr);

@@ -118,3 +118,6 @@
 
 /* v135: 补剂说明折叠 */
 details.supplement-details{margin:6px 0}details.supplement-details>summary{cursor:pointer;color:var(--text2);font-size:12px;padding:4px 0;list-style:none}details.supplement-details>summary::-webkit-details-marker{display:none}details.supplement-details>summary::before{content:'▸ '}details.supplement-details[open]>summary::before{content:'▾ '}
+
+/* v141: skipped habit */
+.habit-card.skipped .name{opacity:.6}.habit-card.skipped .icon{filter:grayscale(1);opacity:.65}
