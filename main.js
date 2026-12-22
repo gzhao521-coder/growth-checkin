@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v134';
+    const APP_VERSION = 'v135';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -500,6 +500,8 @@
     let manifestExpandedGoal = null;
     let manifestPendingGoalId = null;
     let supplementTagFilter = 'all';
+    let supplementShowFilter = 'all'; // 'all' | 'untaken'
+    let supplementSearchQuery = '';
     let bodyEditId = null;
     let bodyRating = 4;
     let readingEditId = null;
@@ -4521,6 +4523,16 @@
       return h * 60 + min;
     }
 
+    function setSupplementShowFilter(v) {
+      supplementShowFilter = (v === 'untaken') ? 'untaken' : 'all';
+      renderModule('supplements');
+    }
+
+    function setSupplementSearchQuery(v) {
+      supplementSearchQuery = String(v || '');
+      renderModule('supplements');
+    }
+
     function renderSupplementsModule(container) {
       const mod = data.modules.supplements;
       const items = mod.items || [];
@@ -4528,7 +4540,10 @@
       // 已吃完/已停用的项目在下方单独列出，历史记录一条不删。
       const allItems = items.filter(i => i.active !== false);
       const inactiveItems = items.filter(i => i.active === false);
-      const visibleItems = supplementTagFilter === 'all' ? allItems : allItems.filter(i => (i.tags || []).includes(supplementTagFilter));
+      let visibleItems = supplementTagFilter === 'all' ? allItems : allItems.filter(i => (i.tags || []).includes(supplementTagFilter));
+      if (supplementShowFilter === 'untaken') visibleItems = visibleItems.filter(i => !isSupplementTakenOn(i, supplementViewDate));
+      const suppQuery = String(supplementSearchQuery || '').trim().toLowerCase();
+      if (suppQuery) visibleItems = visibleItems.filter(i => [i.name, i.dosage, i.time, i.note, i.warning, (i.tags || []).join(' ')].join(' ').toLowerCase().indexOf(suppQuery) !== -1);
       const allTags = [...new Set(allItems.reduce((acc, i) => acc.concat(i.tags || []), []))];
       const cfg = MODULE_CONFIG.supplements;
       const viewDate = supplementViewDate;
@@ -4579,8 +4594,11 @@
                         <span class="supplement-dosage">${escapeHtml(item.dosage)}</span>
                         <span class="supplement-time">⏰ ${escapeHtml(item.time)}</span>
                       </div>
-                      ${item.note ? `<div class="supplement-note">💡 ${escapeHtml(item.note)}</div>` : ''}
-                      ${item.warning ? `<div class="supplement-warning">⚠️ ${escapeHtml(item.warning)}</div>` : ''}
+                      ${(item.note || item.warning) ? `<details class="supplement-details"${suppQuery ? ' open' : ''}>
+                        <summary>成分 / 说明 / 警告（点开）</summary>
+                        ${item.note ? `<div class="supplement-note">💡 ${escapeHtml(item.note)}</div>` : ''}
+                        ${item.warning ? `<div class="supplement-warning">⚠️ ${escapeHtml(item.warning)}</div>` : ''}
+                      </details>` : ''}
                       ${renderSupplementStockHtml(item)}
                       ${renderSupplementScheduleHtml(item, viewDate)}
                     </div>
@@ -4629,6 +4647,12 @@
             : '<span class="supplement-day-left">还没有补剂</span>'}
         </div>
 
+        <div class="supplement-toolbar" style="display:flex;gap:8px;align-items:center;margin:0 0 10px;flex-wrap:wrap">
+          <input type="search" id="suppSearchInput" value="${escapeHtml(supplementSearchQuery)}" placeholder="搜索补剂名 / 成分 / 备注…" onchange="setSupplementSearchQuery(this.value)" style="flex:1;min-width:150px;padding:9px 10px;border-radius:10px;border:1px solid var(--card-border,#ffffff22);background:var(--card);color:var(--text);font-size:13px">
+          <button class="supplement-tag-chip ${supplementShowFilter === 'all' ? 'active' : ''}" onclick="setSupplementShowFilter('all')">全部</button>
+          <button class="supplement-tag-chip ${supplementShowFilter === 'untaken' ? 'active' : ''}" onclick="setSupplementShowFilter('untaken')">只看未服</button>
+        </div>
+
         <div class="module-progress-bar">
           <div class="ph"><span>${isToday ? '今日服用进度' : '当日服用进度'}</span><span class="pp" style="color:${cfg.color}">${takenCount}/${totalCount}</span></div>
           <div class="pb"><div class="pf" style="width:${pct}%;background:linear-gradient(90deg,${cfg.color},${cfg.color}66)"></div></div>
@@ -4654,8 +4678,8 @@
         ${totalCount > 0 ? groupsHtml : `
           <div class="empty-state">
             <div class="big">💊</div>
-            <p>还没有添加补剂</p>
-            <p style="font-size:12px;color:var(--text2);margin-top:4px">上方输入框添加你的第一瓶补剂</p>
+            <p>${allItems.length ? '没有符合条件的补剂' : '还没有添加补剂'}</p>
+            <p style="font-size:12px;color:var(--text2);margin-top:4px">${allItems.length ? '换个筛选，或清空搜索关键词' : '上方输入框添加你的第一瓶补剂'}</p>
           </div>
         `}
 

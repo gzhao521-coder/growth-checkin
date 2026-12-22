@@ -115,3 +115,6 @@
   .habit-card .remark{font-size:11px;padding:3px 7px}
   .habit-card .check-btn{width:42px;height:42px}
 }
+
+/* v135: 补剂说明折叠 */
+details.supplement-details{margin:6px 0}details.supplement-details>summary{cursor:pointer;color:var(--text2);font-size:12px;padding:4px 0;list-style:none}details.supplement-details>summary::-webkit-details-marker{display:none}details.supplement-details>summary::before{content:'▸ '}details.supplement-details[open]>summary::before{content:'▾ '}
