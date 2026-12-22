@@ -877,6 +877,21 @@
     </div>
   </div>
 
+  <!-- 统一确认弹窗 -->
+  <div class="overlay" id="appConfirmOverlay" onclick="closeAppConfirm(event)">
+    <div class="modal" role="alertdialog" aria-modal="true" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3>❓ 请确认</h3>
+        <button class="close" aria-label="取消并关闭" onclick="closeAppConfirmFromX()">&times;</button>
+      </div>
+      <div id="appConfirmText" style="font-size:13px;line-height:1.75;white-space:pre-wrap"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="resolveAppConfirm(false)">取消</button>
+        <button class="btn-primary" id="appConfirmOk" onclick="resolveAppConfirm(true)">确定</button>
+      </div>
+    </div>
+  </div>
+
   <script src="main.js"></script>
 </body>
 </html>

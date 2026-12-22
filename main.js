@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v141';
+    const APP_VERSION = 'v142';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -1756,6 +1756,32 @@
     }
 
     // ========== 统一提示弹窗 & 无障碍增强（v139）==========
+    let appConfirmResolver = null;
+    function appConfirm(message) {
+      return new Promise(function (resolve) {
+        if (appConfirmResolver) { try { appConfirmResolver(false); } catch (e) {} appConfirmResolver = null; }
+        appConfirmResolver = resolve;
+        const text = document.getElementById('appConfirmText');
+        if (text) text.textContent = String(message == null ? '' : message);
+        const ov = document.getElementById('appConfirmOverlay');
+        if (ov) ov.classList.add('show');
+        setTimeout(function () { const b = document.getElementById('appConfirmOk'); if (b) b.focus(); }, 60);
+      });
+    }
+    function resolveAppConfirm(result) {
+      if (!appConfirmResolver) return;
+      const r = appConfirmResolver;
+      appConfirmResolver = null;
+      const ov = document.getElementById('appConfirmOverlay');
+      if (ov) ov.classList.remove('show');
+      r(!!result);
+    }
+    function closeAppConfirm(e) {
+      if (e && e.target !== document.getElementById('appConfirmOverlay')) return;
+      resolveAppConfirm(false);
+    }
+    function closeAppConfirmFromX() { resolveAppConfirm(false); }
+
     function showAppAlert(msg) {
       const text = document.getElementById('appAlertText');
       if (!text) return;
@@ -2470,8 +2496,8 @@
       updateTotalStats();
     }
 
-    function deleteTransaction(id) {
-      if (!confirm('确定删除这条记录吗？')) return;
+    async function deleteTransaction(id) {
+      if (!await appConfirm('确定删除这条记录吗？')) return;
       createAutoBackup('删除收支记录前');
       captureUndoSnapshot('已删除收支记录');
       const fin = data.modules.finance;
@@ -2862,8 +2888,8 @@
       rerenderDepositSection();
     }
 
-    function deleteDeposit(id) {
-      if (!confirm('确定删除这笔存款？每天收益将重新计算。')) return;
+    async function deleteDeposit(id) {
+      if (!await appConfirm('确定删除这笔存款？每天收益将重新计算。')) return;
       const fin = data.modules.finance;
       fin.deposits = (fin.deposits || []).filter(d => d.id !== id);
       saveData();
@@ -3234,7 +3260,7 @@
       return problems;
     }
 
-    function applyImportedBackup(parsed) {
+    async function applyImportedBackup(parsed) {
       const imported = parsed && parsed.data && parsed.data.modules ? parsed.data : parsed;
       if (!imported || !imported.modules) throw new Error('文件格式不正确，缺少 modules 数据');
       if (!imported.modules.daily || !Array.isArray(imported.modules.daily.habits)) throw new Error('备份文件缺少每日打卡数据');
@@ -3253,7 +3279,7 @@
         .concat(hasChecksum ? [] : ['· 这份文件没有校验和，无法确认是否完整'])
         .concat(isOwnBackup ? [] : ['· 这不是本应用导出的标准备份文件'])
         .join('\n');
-      if (!confirm('⚠️ 导入会覆盖当前全部数据\n\n'
+      if (!await appConfirm('⚠️ 导入会覆盖当前全部数据\n\n'
         + '打卡记录、补剂、存款、基金、显化目标都会被这份文件替换。\n'
         + (warn ? warn + '\n' : '')
         + '\n确定要继续吗？（会先自动备份当前数据）')) {
@@ -3302,11 +3328,11 @@
       `).join('');
     }
 
-    function restoreAutoBackup(id) {
+    async function restoreAutoBackup(id) {
       const list = getAutoBackups();
       const target = list.find(b => String(b.id) === String(id));
       if (!target) return;
-      if (!confirm('确定恢复这条备份吗？当前数据会被覆盖。')) return;
+      if (!await appConfirm('确定恢复这条备份吗？当前数据会被覆盖。')) return;
       createAutoBackup('恢复前备份');
       data = JSON.parse(JSON.stringify(target.data));
       persistData(data).then(() => {
@@ -3321,8 +3347,8 @@
       showAppAlert('已恢复备份');
     }
 
-    function removeAutoBackup(id) {
-      if (!confirm('确定删除这条自动备份吗？')) return;
+    async function removeAutoBackup(id) {
+      if (!await appConfirm('确定删除这条自动备份吗？')) return;
       const list = getAutoBackups().filter(b => String(b.id) !== String(id));
       saveAutoBackups(list);
       renderAutoBackupList();
@@ -3947,8 +3973,8 @@
       document.getElementById('calendarOverviewBody').innerHTML = `<div class="calendar">${heads}${cells}</div>`;
     }
 
-    function resetAllData() {
-      if (confirm('⚠️ 确定要重置所有数据吗？\n\n这会删除所有打卡记录、存款、基金、显化目标和补剂数据，恢复到初始状态。\n\n此操作不可恢复！')) {
+    async function resetAllData() {
+      if (await appConfirm('⚠️ 确定要重置所有数据吗？\n\n这会删除所有打卡记录、存款、基金、显化目标和补剂数据，恢复到初始状态。\n\n此操作不可恢复！')) {
         createAutoBackup('重置所有数据前');
         localStorage.removeItem(LS_KEY);
         localStorage.removeItem(LS_KEY + '_active');
@@ -3956,8 +3982,8 @@
       }
     }
 
-    function forceRefresh() {
-      if (confirm('确定要刷新页面吗？\n\n这会保留你的打卡数据和离线缓存，只更新页面代码。')) {
+    async function forceRefresh() {
+      if (await appConfirm('确定要刷新页面吗？\n\n这会保留你的打卡数据和离线缓存，只更新页面代码。')) {
         if (!('serviceWorker' in navigator)) { location.reload(); return; }
         // 以前只是 update() 之后 reload，等待中的新 worker 并没有被激活，
         // 结果"刷新"了还是旧版本。这里显式把 waiting 的 worker 顶上去。
@@ -4022,8 +4048,8 @@
       renderNav();
     }
 
-    function deleteManifestGoal(goalId) {
-      if (!confirm('确定删除这个显化目标吗？所有记录也会一并删除。')) return;
+    async function deleteManifestGoal(goalId) {
+      if (!await appConfirm('确定删除这个显化目标吗？所有记录也会一并删除。')) return;
       createAutoBackup('删除显化目标前');
       captureUndoSnapshot('已删除显化目标');
       const mod = data.modules.manifestation;
@@ -4075,8 +4101,8 @@
       updateTotalStats();
     }
 
-    function deleteManifestRecord(goalId, recordId) {
-      if (!confirm('确定删除这条记录吗？')) return;
+    async function deleteManifestRecord(goalId, recordId) {
+      if (!await appConfirm('确定删除这条记录吗？')) return;
       const mod = data.modules.manifestation;
       const goal = mod.goals.find(g => g.id === goalId);
       if (!goal || !goal.records) return;
@@ -4668,8 +4694,8 @@
       renderNav();
     }
 
-    function deleteSupplement(id) {
-      if (!confirm('确定删除这个补剂吗？')) return;
+    async function deleteSupplement(id) {
+      if (!await appConfirm('确定删除这个补剂吗？')) return;
       createAutoBackup('删除补剂前');
       captureUndoSnapshot('已删除补剂');
       data.modules.supplements.items = data.modules.supplements.items.filter(i => i.id !== id);
@@ -4680,10 +4706,10 @@
     }
 
     // 已吃完 / 已停用：只切换 active 标记，项目与全部历史记录都保留，可随时恢复
-    function setSupplementActive(id, active) {
+    async function setSupplementActive(id, active) {
       const item = (data.modules.supplements.items || []).find(i => i.id === id);
       if (!item) return;
-      if (active === false && !confirm('把「' + item.name + '」标记为已吃完／已停用？\n\n历史打卡记录会全部保留，之后随时可以点「重新开始」恢复。')) return;
+      if (active === false && !await appConfirm('把「' + item.name + '」标记为已吃完／已停用？\n\n历史打卡记录会全部保留，之后随时可以点「重新开始」恢复。')) return;
       createAutoBackup(active === false ? '标记补剂已吃完前' : '恢复补剂前');
       captureUndoSnapshot(active === false ? '已停用补剂' : '已恢复补剂');
       item.active = active !== false;
@@ -5743,8 +5769,8 @@
       renderNav();
     }
 
-    function deleteBodyRecord(id) {
-      if (!confirm('确定删除这条身体记录吗？')) return;
+    async function deleteBodyRecord(id) {
+      if (!await appConfirm('确定删除这条身体记录吗？')) return;
       createAutoBackup('删除身体记录前');
       captureUndoSnapshot('已删除身体记录');
       data.modules.body.records = getBodyRecords().filter(r => r.id !== id);
@@ -5997,8 +6023,8 @@
       showInfoToast('已保存化验单（' + count + ' 项）');
     }
 
-    function deleteLabRecord(id) {
-      if (!confirm('确定删除这张化验单吗？')) return;
+    async function deleteLabRecord(id) {
+      if (!await appConfirm('确定删除这张化验单吗？')) return;
       data.modules.body.labs = getLabRecords().filter(r => r.id !== id);
       saveData();
       renderModule('body');
@@ -6283,8 +6309,8 @@
       renderNav();
     }
 
-    function deleteReadingRecord(id) {
-      if (!confirm('确定删除这条读书记录吗？')) return;
+    async function deleteReadingRecord(id) {
+      if (!await appConfirm('确定删除这条读书记录吗？')) return;
       createAutoBackup('删除看书记录前');
       captureUndoSnapshot('已删除看书记录');
       data.modules.reading.records = getReadingRecords().filter(r => r.id !== id);
@@ -6450,8 +6476,8 @@
       renderNav();
     }
 
-    function deleteShoppingItem(id) {
-      if (!confirm('确定删除这条购物记录吗？')) return;
+    async function deleteShoppingItem(id) {
+      if (!await appConfirm('确定删除这条购物记录吗？')) return;
       createAutoBackup('删除购物记录前');
       captureUndoSnapshot('已删除购物记录');
       data.modules.shopping.items = getShoppingItems().filter(r => r.id !== id);
@@ -7038,8 +7064,8 @@
       celebrateIfComplete();
     }
 
-    function deleteHabit(moduleId, id) {
-      if (!confirm('确定删除这个目标吗？历史记录也会一并删除。')) return;
+    async function deleteHabit(moduleId, id) {
+      if (!await appConfirm('确定删除这个目标吗？历史记录也会一并删除。')) return;
       createAutoBackup('删除打卡目标前');
       captureUndoSnapshot('已删除打卡目标');
       const h = data.modules[moduleId] && data.modules[moduleId].habits.find(x => x.id === id);
@@ -7469,8 +7495,8 @@
       }
     }
 
-    function deleteTomorrowPlan(id) {
-      if (!confirm('确定删除这条待办吗？')) return;
+    async function deleteTomorrowPlan(id) {
+      if (!await appConfirm('确定删除这条待办吗？')) return;
       data.modules.daily.tomorrowPlans = getTomorrowPlans().filter(p => p.id !== id);
       saveData();
       renderModule('daily');
@@ -8153,7 +8179,7 @@
       'calendarOverlay', 'manifestRecordOverlay', 'diagOverlay', 'bodyOverlay',
       'readingOverlay', 'suppDetailOverlay', 'reminderOverlay', 'pinOverlay',
       'navMoreOverlay', 'headerMenuOverlay', 'personalizeOverlay',
-      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay', 'labOverlay', 'appAlertOverlay', 'ingredientOverlay'
+      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay', 'labOverlay', 'appAlertOverlay', 'ingredientOverlay', 'appConfirmOverlay'
     ];
 
     function getVisibleOverlay() {
@@ -8207,14 +8233,15 @@
       return String(ae.value || '').trim().length > 0;
     }
 
-    document.addEventListener('keydown', (e) => {
+    document.addEventListener('keydown', async (e) => {
       if (e.key === 'Escape') {
         // 中文输入法按 Esc 取消候选词时也会触发 keydown（isComposing / keyCode 229），
         // 以前这里直接关弹窗，写了一半的内容全丢。
         if (e.isComposing || e.keyCode === 229) return;
+        if (document.getElementById('appConfirmOverlay') && document.getElementById('appConfirmOverlay').classList.contains('show')) { e.preventDefault(); resolveAppConfirm(false); return; }
         const visible = getVisibleOverlay();
         if (visible) {
-          if (overlayHasUnsavedDraft(visible.id) && !confirm('这个窗口里还有没保存的内容，确定关闭吗？')) return;
+          if (overlayHasUnsavedDraft(visible.id) && !await appConfirm('这个窗口里还有没保存的内容，确定关闭吗？')) return;
           e.preventDefault();
           closeOverlayById(visible.id);
         }
