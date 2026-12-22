@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v129';
+    const APP_VERSION = 'v130';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -125,6 +125,10 @@
     const MED_SUPPLEMENT_IDS = [16, 17, 18];
     // 本次启动是否做过了补剂清单迁移（用于静默保存，不触发"数据异常"告警）
     let supplementsMigrated = false;
+    // v130：健身计划 v2 给老用户补动作（只在缺失时加），用这个标记走静默保存
+    let fitnessPlanMigrated = false;
+    // 健身计划版本：v130 起含 俯卧撑/弓步蹲/快走/4×4间歇/拉伸
+    const FITNESS_PLAN_VERSION = 2;
 
     // ========== IndexedDB 封装 ==========
     const DB_NAME = 'growth-checkin-db';
@@ -1064,6 +1068,23 @@
           });
         }
       });
+      // ===== 健身计划 v2（v130）：给老用户补上新增动作（只在缺失时加，不动已有动作和记录） =====
+      if (data.modules.fitness && Array.isArray(data.modules.fitness.habits) && data.modules.fitness.planVersion !== FITNESS_PLAN_VERSION) {
+        const fitnessExtras = [
+          { id: 105, name: '俯卧撑', icon: '💪', type: 'daily', records: [], note: '双手略宽于肩、身体成一条直线；太难就手扶墙或桌沿。力量日做 3 组×6–12 次，组间 60–90 秒，每组留 2 次余力。' },
+          { id: 106, name: '弓步蹲', icon: '🤸', type: 'daily', records: [], note: '向前迈一大步下蹲，前膝约 90°、后膝接近地面；每侧 8–10 次×2 组，可扶墙保平衡。力量日做。' },
+          { id: 107, name: '快走', icon: '🚶', type: 'daily', records: [], note: '20–40 分钟，微微喘、能说话不能唱歌。力量日以外的日子做，每周累计 150–300 分钟。' },
+          { id: 108, name: '4×4 间歇', icon: '🔥', type: 'daily', records: [], note: '快走爬坡 / 开合跳 / 爬楼 4 分钟（高强度）＋慢走 2 分钟，循环 4 组≈24 分钟。每周 1–2 次，体力好时做；有心血管问题先问医生。' },
+          { id: 109, name: '拉伸', icon: '🧘', type: 'daily', records: [], note: '夜班 / 下夜班或休息日：全身拉伸 10 分钟；睡眠不足 6 小时、生病当天只做这个或散步。' }
+        ];
+        fitnessExtras.forEach(function (h) {
+          if (!data.modules.fitness.habits.some(function (x) { return x && x.name === h.name; })) {
+            data.modules.fitness.habits.push(JSON.parse(JSON.stringify(h)));
+          }
+        });
+        data.modules.fitness.planVersion = FITNESS_PLAN_VERSION;
+        fitnessPlanMigrated = true;
+      }
       if (data.modules.free && Array.isArray(data.modules.free.habits)) {
         data.modules.free.habits.forEach(h => {
           if (!h.fuelRecords || typeof h.fuelRecords !== 'object') {
@@ -1192,8 +1213,8 @@
       if (repaired) {
         saveData();
         setTimeout(() => alert('检测到数据异常，已自动修复'), 0);
-      } else if (supplementsMigrated) {
-        // 补剂清单迁移：静默保存即可，不算"数据异常"，不弹告警
+      } else if (supplementsMigrated || fitnessPlanMigrated) {
+        // 补剂清单迁移 / 健身计划补动作：静默保存即可，不算"数据异常"，不弹告警
         saveData();
       }
     }
@@ -1681,7 +1702,12 @@
               { id: 101, name: '凯格尔运动', icon: '⭐', type: 'daily', records: [], note: '盆底肌训练：收紧盆底肌保持5秒→放松5秒，算1次。每天3组×10次，早中晚各一组。坐着/站着/躺着都能做。' },
               { id: 102, name: '深蹲', icon: '🦵', type: 'daily', records: [], note: '双脚与肩同宽，屁股往后坐，膝盖不超过脚尖太多，蹲到大腿与地面平行。每天3组×15个。可抱水桶/米袋负重。' },
               { id: 103, name: '臀桥', icon: '🍑', type: 'daily', records: [], note: '仰卧屈膝，脚掌踩地，用臀部力量把身体顶起，肩背贴床，成一条直线。顶端夹臀停2秒→缓慢放下。每天3组×15个。' },
-              { id: 104, name: '平板支撑', icon: '📐', type: 'daily', records: [], note: '前臂支撑，身体成一条直线，不塌腰不撅屁股。每次30秒，每天3次。能做到1分钟后再进阶。睡眠不足6小时时跳过。' }
+              { id: 104, name: '平板支撑', icon: '📐', type: 'daily', records: [], note: '前臂支撑，身体成一条直线，不塌腰不撅屁股。每次30秒，每天3次。能做到1分钟后再进阶。睡眠不足6小时时跳过。' },
+              { id: 105, name: '俯卧撑', icon: '💪', type: 'daily', records: [], note: '双手略宽于肩、身体成一条直线；太难就手扶墙或桌沿。力量日做 3 组×6–12 次，组间 60–90 秒，每组留 2 次余力。' },
+              { id: 106, name: '弓步蹲', icon: '🤸', type: 'daily', records: [], note: '向前迈一大步下蹲，前膝约 90°、后膝接近地面；每侧 8–10 次×2 组，可扶墙保平衡。力量日做。' },
+              { id: 107, name: '快走', icon: '🚶', type: 'daily', records: [], note: '20–40 分钟，微微喘、能说话不能唱歌。力量日以外的日子做，每周累计 150–300 分钟。' },
+              { id: 108, name: '4×4 间歇', icon: '🔥', type: 'daily', records: [], note: '快走爬坡 / 开合跳 / 爬楼 4 分钟（高强度）＋慢走 2 分钟，循环 4 组≈24 分钟。每周 1–2 次，体力好时做；有心血管问题先问医生。' },
+              { id: 109, name: '拉伸', icon: '🧘', type: 'daily', records: [], note: '夜班 / 下夜班或休息日：全身拉伸 10 分钟；睡眠不足 6 小时、生病当天只做这个或散步。' }
             ]
           },
           finance: { 
@@ -4700,18 +4726,43 @@
         <div class="sleep-train-week">
           <div class="sleep-record-head">
             <span class="sleep-record-title">💪 本周训练打卡</span>
-            <span class="sleep-record-status ${doneCount >= 3 ? 'ok' : 'low'}">${doneCount}/4 次</span>
+            <span class="sleep-record-status ${doneCount >= 2 ? 'ok' : 'low'}">${doneCount} 次（目标 2–3 次）</span>
           </div>
           <div class="sleep-train-week-list">${rows}</div>
         </div>
       `;
     }
 
+    function renderSleepAdviceHtml() {
+      return `
+        <div class="sleep-supp-note" style="line-height:1.75">
+          <b style="color:var(--text)">🌙 睡眠建议（7–9 小时底线）</b><br>
+          · 目标 <b>7–9 小时/晚</b>（7.5–9 更稳）；固定上床时间，周末差 ≤1 小时。<br>
+          · 夜班后：墨镜回家＋遮光帘/眼罩＋耳塞，室温 18–21℃；先睡 4–5 小时核心觉，下午补 20–30 分钟小睡（≤90 分钟）。<br>
+          · 夜班前小睡 20–30 分钟；咖啡因在计划入睡前 6 小时停。<br>
+          · 睡前 30 分钟不刷手机、不喝酒、不吃大餐；睡前 2 小时不剧烈运动。<br>
+          · 别「平时 5 小时、休息日补 12 小时」。夜班/下夜班的睡眠目标按本页班次计划走。
+        </div>`;
+    }
+
+    function renderFitnessPlanHtml() {
+      return `
+        <div class="sleep-supp-note" style="line-height:1.75">
+          <b style="color:var(--text)">🏋️ 每周训练建议</b><br>
+          · <b>力量日</b>（每周 2–3 次，隔天，放在休息/白班且睡够的那天）：深蹲 → 俯卧撑 → 臀桥 → 弓步蹲 → 平板；每动作 2–3 组，组间 60–90 秒，留 2 次余力。<br>
+          · <b>其余日子</b>：快走 20–40 分钟，每周累计 150–300 分钟。<br>
+          · 每周 1–2 次（可选）：4×4 间歇——高强度 4 分钟＋慢走 2 分钟，循环 4 组。<br>
+          · <b>夜班 / 下夜班</b>：不做力量，只拉伸 10 分钟或散步；睡眠不足 6 小时 / 生病也别硬练。<br>
+          · 进阶：先把次数加到深蹲 15、俯卧撑 12、平板 60 秒，再上难度（背书包负重 / 单腿臀桥 / 脚抬高俯卧撑）。<br>
+          · 最小版（没时间）：深蹲 2×12、俯卧撑 2×8、臀桥 2×12、平板 2×30 秒，10 分钟也算。
+        </div>`;
+    }
+
     function getSleepTrainText(dateStr) {
       const state = getShiftStateForDate(dateStr);
-      if (state === '夜班') return '09:30-11:00 中等强度训练';
-      if (state === '下夜班') return '16:00-17:30 训练';
-      return '09:00-11:00 或 17:30-19:00（本周练 3-4 次）';
+      if (state === '夜班') return '不做力量：拉伸或散步 10 分钟';
+      if (state === '下夜班') return '补觉优先：拉伸 10 分钟或散步';
+      return '20–25 分钟全身体能（每周 2–3 次，隔天）';
     }
 
     function renderSleepFoodCard(dateStr) {
@@ -4917,6 +4968,7 @@
         </div>
 
         ${renderSleepHoursCard(dateStr, isFuture)}
+        ${renderSleepAdviceHtml()}
         ${renderSleepTrendHtml()}
 
         <div class="sleep-train-card">💪 今日训练窗口：${getSleepTrainText(dateStr)}</div>
@@ -4931,7 +4983,7 @@
           </div>
         `}
 
-        <div class="sleep-supp-note">💊 补剂照常：肌酸软糖每天 2 颗固定早餐后；镁片睡前 30-60 分钟。</div>
+        <div class="sleep-supp-note">💊 补剂照常：肌酸软糖每天 2 粒早餐后；甜菜根粉每天 1 条早餐后；VITAS 训练前 30–60 分钟；其他见补剂明细。</div>
 
         <div class="sleep-quick-nav">
           <button class="sleep-quick-btn ${dateStr === yesterdayStr ? 'active' : ''}" onclick="setSleepDate('${yesterdayStr}')">昨天</button>
@@ -6353,6 +6405,7 @@
         ${moduleId === 'daily' ? renderTomorrowPlanHtml() : ''}
 
         ${moduleId === 'fitness' ? renderSleepTrainingHtml() : ''}
+        ${moduleId === 'fitness' ? renderFitnessPlanHtml() : ''}
 
         ${hasHabits ? `
           ${renderWeeklyRateHtml(moduleId)}
