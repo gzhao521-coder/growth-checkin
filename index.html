@@ -863,6 +863,20 @@
     </div>
   </div>
 
+  <!-- 成分总账 -->
+  <div class="overlay" id="ingredientOverlay" onclick="closeIngredientLedger(event)">
+    <div class="modal" role="dialog" aria-modal="true" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="ingredientTitle">🧮 成分总账</h3>
+        <button class="close" aria-label="关闭" onclick="closeIngredientLedger()">&times;</button>
+      </div>
+      <div id="ingredientBody"></div>
+      <div class="modal-actions">
+        <button class="btn-primary" onclick="closeIngredientLedger()">关闭</button>
+      </div>
+    </div>
+  </div>
+
   <script src="main.js"></script>
 </body>
 </html>

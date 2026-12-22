@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v139';
+    const APP_VERSION = 'v140';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -4686,6 +4686,125 @@
       return h * 60 + min;
     }
 
+    // ========== 成分总账（v140）==========
+    const SUPPLEMENT_LEDGER_DEFS = [
+      { key: 'coq10', name: '辅酶Q10', unit: 'mg', ref: '无 UL；常见 100–300' },
+      { key: 'creatine', name: '一水肌酸', unit: 'mg', ref: '3–5 g/日' },
+      { key: 'fishoil', name: '鱼油（总）', unit: 'mg', ref: '标签 ≤3 g/日' },
+      { key: 'epa', name: 'EPA', unit: 'mg', ref: 'EPA+DHA ≤5 g/日' },
+      { key: 'dha', name: 'DHA', unit: 'mg', ref: 'EPA+DHA ≤5 g/日' },
+      { key: 'omega3', name: 'Omega-3 合计', unit: 'mg', ref: '≤5 g/日 安全' },
+      { key: 'lycopene', name: '番茄红素', unit: 'mg', ref: '无 UL；常见 10–30' },
+      { key: 'nitrate', name: '硝酸盐', unit: 'mg', ref: '研究常用 250–600 mg/日（第三方数据）' },
+      { key: 'arginine', name: 'L-精氨酸', unit: 'mg', ref: '常见 3–6 g/日' },
+      { key: 'citrulline', name: 'L-瓜氨酸', unit: 'mg', ref: '常见 3–6 g/日' },
+      { key: 'aaother', name: '其它氨基酸（BCAA/EAA 等，约）', unit: 'mg', ref: '—' },
+      { key: 'zinc', name: '锌', unit: 'mg', ul: 40, ref: 'UL 40（含食物）' },
+      { key: 'magnesium', name: '镁', unit: 'mg', ul: 350, ref: 'UL 350（仅补充剂）' },
+      { key: 'calcium', name: '钙', unit: 'mg', ul: 2500, ref: 'UL 2500' },
+      { key: 'iron', name: '铁', unit: 'mg', ul: 45, ref: 'UL 45' },
+      { key: 'selenium', name: '硒', unit: 'µg', ul: 400, ref: 'UL 400' },
+      { key: 'copper', name: '铜', unit: 'mg', ul: 10, ref: 'UL 10' },
+      { key: 'manganese', name: '锰', unit: 'mg', ul: 11, ref: 'UL 11' },
+      { key: 'molybdenum', name: '钼', unit: 'µg', ul: 2000, ref: 'UL 2000' },
+      { key: 'chromium', name: '铬', unit: 'µg', ref: '无 UL' },
+      { key: 'boron', name: '硼', unit: 'mg', ref: '无 UL；常见 3–10' },
+      { key: 'vitd', name: '维生素 D', unit: 'IU', ul: 4000, ref: 'UL 4000' },
+      { key: 'vitk2', name: '维生素 K2（MK-7）', unit: 'µg', ref: '无 UL；参考摄入约 90–120' },
+      { key: 'vita', name: '维生素 A', unit: 'µg', ul: 3000, ref: 'UL 3000' },
+      { key: 'vite', name: '维生素 E', unit: 'mg', ul: 1000, ref: 'UL 1000' },
+      { key: 'b1', name: '维生素 B1', unit: 'mg', ref: '无 UL' },
+      { key: 'b2', name: '维生素 B2', unit: 'mg', ref: '无 UL' },
+      { key: 'b6', name: '维生素 B6', unit: 'mg', ul: 100, ref: 'UL 100' },
+      { key: 'b12', name: '维生素 B12', unit: 'µg', ref: '无 UL' },
+      { key: 'vc', name: '维生素 C', unit: 'mg', ul: 2000, ref: 'UL 2000' },
+      { key: 'niacin', name: '烟酸', unit: 'mg', ul: 35, ref: 'UL 35' },
+      { key: 'folate', name: '叶酸', unit: 'µg', ul: 1000, ref: 'UL 1000' },
+      { key: 'pantothenic', name: '泛酸', unit: 'mg', ref: '无 UL' },
+      { key: 'biotin', name: '生物素', unit: 'µg', ref: '无 UL' },
+      { key: 'silymarin', name: '水飞蓟宾', unit: 'mg', ref: '常见 200–400' },
+      { key: 'curcumin', name: '姜黄素', unit: 'mg', ref: '无 UL' },
+      { key: 'artichoke', name: '朝鲜蓟提取物', unit: 'mg', ref: '无 UL' },
+      { key: 'fenugreek', name: '葫芦巴提取物', unit: 'mg', ref: '常见 500–1000' },
+      { key: 'fenugreekglyc', name: '葫芦巴糖苷', unit: 'mg', ref: '—' },
+      { key: 'dim', name: 'DIM', unit: 'mg', ref: '常见 100–300' },
+      { key: 'diosgenin', name: '原薯蓣皂苷', unit: 'mg', ref: '—' },
+      { key: 'piperine', name: '黑胡椒提取物（胡椒碱）', unit: 'mg', ref: '常见 5–20' },
+      { key: 'ashwagandha', name: '南非醉茄', unit: 'mg', ref: '常见 300–600' },
+      { key: 'mucuna', name: '刺毛黧豆', unit: 'mg', ref: '含左旋多巴' },
+      { key: 'shilajit', name: 'Shilajit', unit: 'mg', ref: '重金属风险' },
+      { key: 'abhrak', name: 'Abhrak Bhasm（云母灰）', unit: 'mg', ref: '重金属风险' },
+      { key: 'safedmusli', name: 'Safed Musli', unit: 'mg', ref: '无 UL' },
+      { key: 'asparagus', name: '天门冬', unit: 'mg', ref: '无 UL' },
+      { key: 'vidarikand', name: 'Vidarikand', unit: 'mg', ref: '无 UL' },
+      { key: 'nutmeg', name: '肉豆蔻', unit: 'mg', ref: '无 UL' },
+      { key: 'tadalafil', name: '他达拉非', unit: 'mg', ref: '处方药 · 遵医嘱' },
+      { key: 'potassium', name: '钾', unit: 'mg', ref: '—' },
+      { key: 'sodium', name: '钠', unit: 'mg', ref: '—' },
+      { key: 'fiber', name: '膳食纤维', unit: 'mg', ref: '—' },
+      { key: 'energy', name: '能量', unit: 'kcal', ref: '—' },
+      { key: 'protein', name: '蛋白质', unit: 'mg', ref: '—' },
+      { key: 'carbs', name: '碳水化合物', unit: 'mg', ref: '—' }
+    ];
+
+    const SUPPLEMENT_INGREDIENT_CONTRIBS = {
+      1: { coq10: 300 },
+      3: { nitrate: 115, potassium: 115, sodium: 49, folate: 6.8, iron: 0.2, calcium: 4.5, fiber: 500, energy: 16, protein: 360, carbs: 3430 },
+      4: { lycopene: 20 },
+      5: { zinc: 26, magnesium: 118 },
+      6: { creatine: 3000 },
+      7: { fishoil: 2000, epa: 1000, dha: 800, omega3: 1900 },
+      9: { silymarin: 480, curcumin: 80, artichoke: 20 },
+      10: { fenugreek: 1200, fenugreekglyc: 600, dim: 200, diosgenin: 150, zinc: 11, piperine: 10, boron: 8, vitd: 500 },
+      17: { tadalafil: 5 },
+      18: { ashwagandha: 95, mucuna: 60, shilajit: 105, abhrak: 10, safedmusli: 120, asparagus: 60, vidarikand: 35, nutmeg: 10 },
+      21: { vita: 220, vitd: 240, vite: 10, b1: 3, b2: 1.2, b6: 1.6, b12: 2.6, vc: 80, niacin: 14, folate: 120, pantothenic: 3, biotin: 40, magnesium: 160, calcium: 200, iron: 2.5, zinc: 10, selenium: 40, copper: 0.8, manganese: 1.6, molybdenum: 90, chromium: 24, sodium: 2, energy: 3.6 },
+      22: { vitd: 5000, vitk2: 25 },
+      23: { arginine: 3000, citrulline: 800, aaother: 3600, protein: 7400, energy: 32, carbs: 500 }
+    };
+
+    function computeIngredientTotals(dateStr) {
+      const totals = {};
+      const items = (data.modules.supplements && data.modules.supplements.items) || [];
+      items.forEach(function (item) {
+        if (item.active === false) return;
+        if (!shouldTakeSupplement(item, dateStr)) return;
+        const c = SUPPLEMENT_INGREDIENT_CONTRIBS[item.id];
+        if (!c) return;
+        Object.keys(c).forEach(function (k) { totals[k] = (totals[k] || 0) + c[k]; });
+      });
+      return totals;
+    }
+
+    function openIngredientLedger() {
+      const dateStr = supplementViewDate || getTodayStr();
+      const totals = computeIngredientTotals(dateStr);
+      const items = (data.modules.supplements && data.modules.supplements.items) || [];
+      const aDay = shouldTakeSupplement(items.find(i => i.id === 22), dateStr);
+      const rows = SUPPLEMENT_LEDGER_DEFS.filter(d => (totals[d.key] || 0) > 0).map(d => {
+        const val = Math.round(totals[d.key] * 100) / 100;
+        const over = d.ul && val > d.ul;
+        return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed var(--card-border,#ffffff22);font-size:12px${over ? ';background:rgba(255,159,67,.08)' : ''}">
+          <span><b>${escapeHtml(d.name)}</b> <span style="color:var(--text2)">${escapeHtml(d.ref)}</span></span>
+          <span style="white-space:nowrap"><b style="color:${over ? 'var(--accent3,#ffd740)' : 'var(--primary)'}">${val.toLocaleString('zh-CN')}</b> ${d.unit}${over ? ' <span style="color:var(--accent3,#ffd740)">⚠ 超过 UL</span>' : ''}</span>
+        </div>`;
+      }).join('');
+      const overCount = SUPPLEMENT_LEDGER_DEFS.filter(d => d.ul && (totals[d.key] || 0) > d.ul).length;
+      document.getElementById('ingredientTitle').textContent = '🧮 成分总账 · ' + dateStr + (aDay ? '（A 日）' : '（B 日）');
+      document.getElementById('ingredientBody').innerHTML = `
+        <div style="font-size:12px;color:var(--text2);line-height:1.6;margin-bottom:6px">
+          按这一天「该吃」的在服项目自动汇总（不含食物、不含已停用/自定义无数据的项目）。${overCount ? '<span style="color:var(--accent3,#ffd740)">⚠️ ' + overCount + ' 项超过参考上限</span>' : '未发现超过 UL 的项目'}
+        </div>
+        <div style="max-height:55vh;overflow-y:auto">${rows || '<div class="empty-state">这一天没有可汇总的在服项目</div>'}</div>
+        <div style="font-size:11px;color:var(--text2);line-height:1.6;margin-top:8px">UL＝可耐受最高摄入量；「—」为未设定参考值。成分来自各产品标签，硝酸盐来自第三方汇总（标签未标）。</div>`;
+      document.getElementById('ingredientOverlay').classList.add('show');
+    }
+
+    function closeIngredientLedger(e) {
+      if (e && e.target !== document.getElementById('ingredientOverlay')) return;
+      document.getElementById('ingredientOverlay').classList.remove('show');
+    }
+
     function setSupplementShowFilter(v) {
       supplementShowFilter = (v === 'untaken') ? 'untaken' : 'all';
       renderModule('supplements');
@@ -4814,6 +4933,7 @@
           <input type="search" id="suppSearchInput" value="${escapeHtml(supplementSearchQuery)}" placeholder="搜索补剂名 / 成分 / 备注…" onchange="setSupplementSearchQuery(this.value)" style="flex:1;min-width:150px;padding:9px 10px;border-radius:10px;border:1px solid var(--card-border,#ffffff22);background:var(--card);color:var(--text);font-size:13px">
           <button class="supplement-tag-chip ${supplementShowFilter === 'all' ? 'active' : ''}" onclick="setSupplementShowFilter('all')">全部</button>
           <button class="supplement-tag-chip ${supplementShowFilter === 'untaken' ? 'active' : ''}" onclick="setSupplementShowFilter('untaken')">只看未服</button>
+          <button class="supplement-tag-chip" onclick="openIngredientLedger()">🧮 成分总账</button>
         </div>
 
         <div class="module-progress-bar">
@@ -8002,7 +8122,7 @@
       'calendarOverlay', 'manifestRecordOverlay', 'diagOverlay', 'bodyOverlay',
       'readingOverlay', 'suppDetailOverlay', 'reminderOverlay', 'pinOverlay',
       'navMoreOverlay', 'headerMenuOverlay', 'personalizeOverlay',
-      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay', 'labOverlay', 'appAlertOverlay'
+      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay', 'labOverlay', 'appAlertOverlay', 'ingredientOverlay'
     ];
 
     function getVisibleOverlay() {
