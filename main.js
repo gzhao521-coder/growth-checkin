@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v143';
+    const APP_VERSION = 'v144';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -6096,6 +6096,7 @@
             <div style="font-weight:700;font-size:13px">🧪 检验指标</div>
             <button class="supplement-tag-chip" onclick="openLabModal()">＋ 记录化验单</button>
             <button class="supplement-tag-chip" onclick="exportHealthReport()">📤 导出健康报告</button>
+            <button class="supplement-tag-chip" onclick="printHealthReport()">🖨️ 打印 / 存 PDF</button>
           </div>
           ${labs.length === 0 ? '<div style="font-size:12px;color:var(--text2);padding:4px 0">还没有化验记录。点「＋ 记录化验单」填 25(OH)D、锌、肝功、血脂、睾酮等。</div>'
             : `<div style="background:var(--card);border-radius:12px;padding:4px 12px 8px">${rows}</div>
@@ -6209,6 +6210,42 @@
       lines.push('');
       lines.push('说明：这是个人记录导出的报告，仅供与医生沟通时参考，不构成诊断或处方。');
       return lines.join('\n');
+    }
+
+    function buildHealthReportHtml() {
+      const text = buildHealthReportText();
+      const lines = text.split('\n');
+      let html = '';
+      lines.forEach(function (line) {
+        const t = line.trim();
+        if (!t) { html += '<div style="height:6px"></div>'; return; }
+        if (t.indexOf('《') === 0) { html += '<h1>' + escapeHtml(t) + '</h1>'; return; }
+        if (t.indexOf('生成时间') === 0) { html += '<div class="meta">' + escapeHtml(t) + '</div>'; return; }
+        if (t.indexOf('【') === 0) { html += '<h2>' + escapeHtml(t.replace(/[【】]/g, '')) + '</h2>'; return; }
+        if (t.indexOf('说明：') === 0) { html += '<div class="disclaimer">' + escapeHtml(t) + '</div>'; return; }
+        html += '<div class="row">' + escapeHtml(t) + '</div>';
+      });
+      return html;
+    }
+
+    function printHealthReport() {
+      let root = document.getElementById('printReportRoot');
+      if (!root) {
+        root = document.createElement('div');
+        root.id = 'printReportRoot';
+        document.body.appendChild(root);
+      }
+      root.innerHTML = '<div class="print-report">' + buildHealthReportHtml() + '</div>';
+      const oldTitle = document.title;
+      document.title = '成长健康报告_' + getTodayStr();
+      try {
+        window.print();
+      } catch (e) {
+        document.title = oldTitle;
+        showAppAlert('打印失败：' + e.message);
+        return;
+      }
+      window.addEventListener('afterprint', function () { document.title = oldTitle; }, { once: true });
     }
 
     function exportHealthReport() {
