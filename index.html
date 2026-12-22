@@ -494,11 +494,15 @@
         <input type="time" class="fund-form-input" id="reminderNoonTime" value="12:30">
       </div>
       <div class="reminder-row">
+        <label>下午补剂提醒</label>
+        <input type="time" class="fund-form-input" id="reminderAfternoonTime" value="15:00">
+      </div>
+      <div class="reminder-row">
         <label>晚上补剂提醒</label>
         <input type="time" class="fund-form-input" id="reminderEveningTime" value="20:00">
       </div>
       <div class="reminder-row">
-        <label>运动后补剂提醒</label>
+        <label>训练前补剂提醒</label>
         <input type="time" class="fund-form-input" id="reminderWorkoutTime" value="18:30">
       </div>
       <div class="reminder-row">
@@ -507,7 +511,8 @@
       <div class="reminder-row">
         <label class="switch-label"><input type="checkbox" id="reminderSmartMode" checked> 只提醒未完成项目</label>
       </div>
-      <p class="reminder-hint">提醒在应用打开时生效；真正的后台推送需要服务器支持。</p>
+      <p class="reminder-hint">页面内提醒只在 App 打开时生效；关掉 App 后不会响。可点下面「导出提醒日历 .ics」导入手机日历，由系统按点提醒（系统日历提醒不受 App 开关影响）。</p>
+      <div style="margin:0 0 12px"><button class="btn-secondary" style="width:100%" onclick="exportReminderICS()">📅 导出提醒日历（.ics）</button></div>
       <div class="modal-actions">
         <button class="btn-secondary" onclick="closeReminderModal()">取消</button>
         <button class="btn-primary" onclick="saveReminderSettings()">保存</button>

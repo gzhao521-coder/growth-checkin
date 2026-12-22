@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v130';
+    const APP_VERSION = 'v131';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -1314,6 +1314,7 @@
       document.getElementById('reminderSmartMode').checked = s.smartMode !== false;
       document.getElementById('reminderMorningTime').value = slots.morning || '08:30';
       document.getElementById('reminderNoonTime').value = slots.noon || '12:30';
+      document.getElementById('reminderAfternoonTime').value = slots.afternoon || '15:00';
       document.getElementById('reminderEveningTime').value = slots.evening || s.supplementTime || '20:00';
       document.getElementById('reminderWorkoutTime').value = slots.workout || '18:30';
       document.getElementById('reminderOverlay').classList.add('show');
@@ -1332,6 +1333,7 @@
         slotTimes: {
           morning: document.getElementById('reminderMorningTime').value || '08:30',
           noon: document.getElementById('reminderNoonTime').value || '12:30',
+          afternoon: document.getElementById('reminderAfternoonTime').value || '15:00',
           evening: document.getElementById('reminderEveningTime').value || '20:00',
           workout: document.getElementById('reminderWorkoutTime').value || '18:30'
         },
@@ -1368,13 +1370,28 @@
       return false;
     }
 
+    function hmToMinutes(hm) {
+      const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || '').trim());
+      if (!m) return -1;
+      const h = Number(m[1]), mi = Number(m[2]);
+      if (h > 23 || mi > 59) return -1;
+      return h * 60 + mi;
+    }
+
     function checkAndSendReminders() {
       const s = getReminderSettings();
       if (!s.enabled) return;
       const now = new Date();
-      const hm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      const nowMin = now.getHours() * 60 + now.getMinutes();
       const todayStr = getTodayStr();
-      if (hm === s.checkinTime && s.lastCheckinDate !== todayStr) {
+      // 打开 App 时补发：今天已过点、且 3 小时内、且今天还没发过的提醒补一次。
+      // 以前必须刚好在那一分钟里打开 App 才会响，晚开 1 分钟就永远不会发。
+      const CATCHUP_MIN = 180;
+      const isDue = (hm) => {
+        const d = hmToMinutes(hm);
+        return d >= 0 && nowMin >= d && nowMin - d <= CATCHUP_MIN;
+      };
+      if (isDue(s.checkinTime) && s.lastCheckinDate !== todayStr) {
         s.lastCheckinDate = todayStr;
         localStorage.setItem(REMINDER_KEY, JSON.stringify(s));
         if (!s.smartMode || hasPendingCheckins()) {
@@ -1386,10 +1403,10 @@
         }
       }
       const slotTimes = s.slotTimes || {};
-      const slotLabels = { morning: '早晨', noon: '中午', evening: '晚上', workout: '运动后' };
+      const slotLabels = { morning: '早晨', noon: '中午', afternoon: '下午', evening: '晚上', workout: '训练前' };
       for (const slot of Object.keys(slotLabels)) {
         const time = slotTimes[slot] || (slot === 'evening' ? s.supplementTime : '');
-        if (!time || hm !== time) continue;
+        if (!isDue(time)) continue;
         const notified = s.lastSupplementSlots || {};
         if (notified[slot] === todayStr) continue;
         notified[slot] = todayStr;
@@ -1417,6 +1434,77 @@
           new Notification(title, options);
         }
       } catch(e) {}
+    }
+
+    function icsEscapeText(text) {
+      return String(text == null ? '' : text).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+    }
+
+    function buildReminderICS() {
+      // 用弹窗里当前填的值（还没点保存也能导出）
+      const val = (id, fb) => { const el = document.getElementById(id); return (el && el.value) ? el.value : fb; };
+      const saved = getReminderSettings();
+      const st = saved.slotTimes || {};
+      const checkinTime = val('reminderCheckinTime', saved.checkinTime || '09:00');
+      const times = {
+        morning: val('reminderMorningTime', st.morning || '08:30'),
+        noon: val('reminderNoonTime', st.noon || '12:30'),
+        afternoon: val('reminderAfternoonTime', st.afternoon || '15:00'),
+        evening: val('reminderEveningTime', st.evening || saved.supplementTime || '20:00'),
+        workout: val('reminderWorkoutTime', st.workout || '18:30')
+      };
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const dateStr = '' + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate());
+      const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+      const lines = [
+        'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Growth Checkin//Daily Reminders//CN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+        'X-WR-CALNAME:成长提醒', 'X-WR-CALDESC:由成长 App 导出的每日提醒',
+        'BEGIN:VTIMEZONE', 'TZID:Asia/Shanghai', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0800', 'TZOFFSETTO:+0800', 'TZNAME:CST', 'END:STANDARD', 'END:VTIMEZONE'
+      ];
+      const addEvent = (uid, summary, hhmm, desc) => {
+        const mm = hmToMinutes(hhmm);
+        if (mm < 0) return;
+        const dt = dateStr + 'T' + pad(Math.floor(mm / 60)) + pad(mm % 60) + '00';
+        lines.push('BEGIN:VEVENT', 'UID:' + uid + '@growth-checkin.local', 'DTSTAMP:' + stamp,
+          'DTSTART;TZID=Asia/Shanghai:' + dt, 'RRULE:FREQ=DAILY',
+          'SUMMARY:' + icsEscapeText(summary), 'DESCRIPTION:' + icsEscapeText(desc),
+          'BEGIN:VALARM', 'TRIGGER:PT0M', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEscapeText(summary), 'END:VALARM', 'END:VEVENT');
+      };
+      addEvent('checkin-reminder', '成长 · 打卡提醒', checkinTime, '打开成长 App，完成今天的打卡');
+      addEvent('supp-morning', '成长 · 早晨补剂提醒', times.morning, '查看补剂明细：早晨时段（隔天项目以 App 当天显示为准）');
+      addEvent('supp-noon', '成长 · 中午补剂提醒', times.noon, '查看补剂明细：中午时段（隔天项目以 App 当天显示为准）');
+      addEvent('supp-afternoon', '成长 · 下午补剂提醒', times.afternoon, '查看补剂明细：下午时段（隔天项目以 App 当天显示为准）');
+      addEvent('supp-evening', '成长 · 晚上补剂提醒', times.evening, '查看补剂明细：晚上时段（隔天项目以 App 当天显示为准）');
+      addEvent('supp-workout', '成长 · 训练前补剂提醒', times.workout, '训练前 30–60 分钟：VITAS 等；以当天训练安排为准');
+      lines.push('END:VCALENDAR');
+      return lines.join('\r\n') + '\r\n';
+    }
+
+    function exportReminderICS() {
+      const ics = buildReminderICS();
+      const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+      const fileName = '成长提醒.ics';
+      const fallbackDownload = () => {
+        try {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = fileName;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          showInfoToast('已导出 成长提醒.ics，导入手机日历后关 App 也能提醒');
+        } catch (e) { alert('导出失败：' + e.message); }
+      };
+      try {
+        const file = new File([blob], fileName, { type: 'text/calendar' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], title: '成长提醒（.ics）' }).then(() => {
+            showInfoToast('已分享，导入手机日历后关 App 也能提醒');
+          }).catch(err => { if (!err || err.name !== 'AbortError') fallbackDownload(); });
+          return;
+        }
+      } catch (e) {}
+      fallbackDownload();
     }
 
     function checkPinLock() {
