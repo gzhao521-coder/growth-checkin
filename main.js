@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v145';
+    const APP_VERSION = 'v146';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -8106,7 +8106,9 @@
       { id: 'sun', name: '暖阳', color: '#ffd93d', color2: '#ff9f43' },
       { id: 'ocean', name: '深海', color: '#4d96ff', color2: '#00d4ff' },
       { id: 'neon', name: '霓虹紫', color: '#bd34fe', color2: '#00d4ff' },
-      { id: 'forest', name: '森林绿', color: '#6bcb77', color2: '#00e676' }
+      { id: 'forest', name: '森林绿', color: '#6bcb77', color2: '#00e676' },
+      { id: 'light', name: '浅色', color: '#e8f1ff', color2: '#8fb8ff' },
+      { id: 'auto', name: '跟随系统', color: '#c7d2fe', color2: '#93c5fd' }
     ];
 
     function getUiPrefs() {
@@ -8125,9 +8127,17 @@
     function applyUiPrefs() {
       const p = getUiPrefs();
       document.body.classList.toggle('ui-simple', p.mode === 'simple');
-      document.body.classList.remove('theme-sun', 'theme-ocean', 'theme-neon', 'theme-forest');
-      if (p.theme && p.theme !== 'default') document.body.classList.add('theme-' + p.theme);
+      document.body.classList.remove('theme-sun', 'theme-ocean', 'theme-neon', 'theme-forest', 'theme-light', 'theme-auto');
+      let theme = p.theme;
+      if (theme === 'auto') {
+        theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'default';
+      }
+      if (theme && theme !== 'default') document.body.classList.add('theme-' + theme);
     }
+    try {
+      const lightMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+      if (lightMq && lightMq.addEventListener) lightMq.addEventListener('change', applyUiPrefs);
+    } catch (e) {}
 
     function openPersonalizeModal() {
       renderPersonalizeContent();
@@ -8173,6 +8183,7 @@
         <div class="personalize-section">
           <div class="personalize-section-title">主题配色</div>
           <div class="theme-swatches">${themeHtml}</div>
+          <div style="font-size:11px;color:var(--text2);margin-top:6px;line-height:1.5">浅色主题会把整个界面反色成白底深字（个别 emoji 颜色可能略有变化）；「跟随系统」会随手机的浅色/深色设置自动切换。</div>
         </div>
         <div class="personalize-section">
           <div class="personalize-section-title">首页快捷入口顺序</div>

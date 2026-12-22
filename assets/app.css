@@ -125,3 +125,10 @@ details.supplement-details{margin:6px 0}details.supplement-details>summary{curso
 /* v144: printable health report */
 #printReportRoot{display:none}
 @media print{body{background:#fff !important;color:#111 !important}body > *:not(#printReportRoot){display:none !important}#printReportRoot{display:block !important}.print-report{color:#111;font-family:'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif;font-size:12.5pt;line-height:1.6}.print-report h1{font-size:21pt;margin:0 0 4px;color:#111}.print-report .meta{font-size:9.5pt;color:#555;margin-bottom:12px}.print-report h2{font-size:12.5pt;margin:16px 0 6px;padding-bottom:3px;border-bottom:1px solid #999;color:#111;page-break-after:avoid}.print-report .row{font-size:10.5pt;line-height:1.75;padding-left:4px;color:#111}.print-report .disclaimer{font-size:9pt;color:#666;margin-top:18px;padding-top:6px;border-top:1px solid #bbb}@page{margin:14mm}}
+
+/* v146: light theme */
+body.theme-light{background:#eef1f7 !important;color:#1a2333 !important;color-scheme:light}
+body.theme-light > *:not(#printReportRoot){filter:invert(1) hue-rotate(180deg)}
+body.theme-light > .bg-mesh,body.theme-light > .bg-swirl,body.theme-light > .bg-particles,body.theme-light > .grid-bg,body.theme-light > .orb{display:none !important}
+body.theme-light .theme-swatch-dot{filter:invert(1) hue-rotate(180deg)}
+@media print{body.theme-light{background:#fff !important;color:#111 !important}}
