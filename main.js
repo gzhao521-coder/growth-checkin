@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v142';
+    const APP_VERSION = 'v143';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -1781,6 +1781,138 @@
       resolveAppConfirm(false);
     }
     function closeAppConfirmFromX() { resolveAppConfirm(false); }
+
+    // ========== 全站搜索（v143）==========
+    let globalSearchCache = [];
+
+    function globalSearchSnippet(text, q) {
+      const str = String(text || '').replace(/\s+/g, ' ');
+      const i = str.toLowerCase().indexOf(q);
+      if (i < 0) return str.slice(0, 60);
+      const start = Math.max(0, i - 24);
+      const end = Math.min(str.length, i + q.length + 36);
+      return (start > 0 ? '…' : '') + str.slice(start, end) + (end < str.length ? '…' : '');
+    }
+
+    function collectGlobalSearchResults(qRaw) {
+      const q = String(qRaw || '').trim().toLowerCase();
+      if (!q) return [];
+      const results = [];
+      const add = function (r) { results.push(r); };
+      // 打卡目标（每日/学习/游戏/周期/自由/健身）
+      Object.keys(data.modules).forEach(function (modId) {
+        const mod = data.modules[modId];
+        if (!mod || !Array.isArray(mod.habits)) return;
+        const modName = (MODULE_CONFIG[modId] && MODULE_CONFIG[modId].name) || modId;
+        mod.habits.forEach(function (h) {
+          const text = [h.name, h.note, h.remark].join(' ');
+          if (text.toLowerCase().indexOf(q) === -1) return;
+          add({ moduleId: modId, kind: 'habit', id: h.id, title: (h.icon || '') + ' ' + h.name, where: modName, snippet: globalSearchSnippet(text, q) });
+        });
+      });
+      // 补剂
+      const suppItems = (data.modules.supplements && data.modules.supplements.items) || [];
+      suppItems.forEach(function (i) {
+        const text = [i.name, i.dosage, i.time, i.note, i.warning, (i.tags || []).join(' ')].join(' ');
+        if (text.toLowerCase().indexOf(q) === -1) return;
+        add({ moduleId: 'supplements', kind: 'supplement', id: i.id, title: (i.icon || '💊') + ' ' + i.name, where: '补剂明细' + (i.active === false ? '（已停用）' : ''), snippet: globalSearchSnippet(text, q) });
+      });
+      // 身体记录
+      getBodyRecords().forEach(function (r) {
+        const text = [r.category, r.phase, r.content].join(' ');
+        if (text.toLowerCase().indexOf(q) === -1) return;
+        add({ moduleId: 'body', kind: 'body', id: r.id, title: '🧬 ' + r.date + ' · ' + (r.category || '身体记录'), where: '身体记录', snippet: globalSearchSnippet(text, q) });
+      });
+      // 化验单
+      getLabRecords().forEach(function (r) {
+        const vals = BODY_LAB_DEFS.filter(function (d) { return r.values && typeof r.values[d.key] === 'number'; })
+          .map(function (d) { return d.label + ' ' + r.values[d.key] + ' ' + d.unit; }).join(' ');
+        const text = [r.date, r.note, vals].join(' ');
+        if (text.toLowerCase().indexOf(q) === -1) return;
+        add({ moduleId: 'body', kind: 'lab', id: r.id, title: '🧪 化验单 ' + r.date, where: '检验指标', snippet: globalSearchSnippet(text, q) });
+      });
+      // 读书记录
+      getReadingRecords().forEach(function (r) {
+        const text = [r.bookName, r.author, r.note, r.status].join(' ');
+        if (text.toLowerCase().indexOf(q) === -1) return;
+        add({ moduleId: 'reading', kind: 'reading', id: r.id, title: '📖 ' + (r.bookName || '读书记录'), where: '读书', snippet: globalSearchSnippet(text, q) });
+      });
+      // 购物清单
+      getShoppingItems().forEach(function (r) {
+        const text = [r.name, r.note, r.date, r.status].join(' ');
+        if (text.toLowerCase().indexOf(q) === -1) return;
+        add({ moduleId: 'shopping', kind: 'shopping', id: r.id, title: '🛍️ ' + (r.name || '购物条目'), where: '购物清单', snippet: globalSearchSnippet(text, q) });
+      });
+      // 显化目标与记录
+      const goals = (data.modules.manifestation && data.modules.manifestation.goals) || [];
+      goals.forEach(function (g) {
+        const gtext = [g.title, g.description].join(' ');
+        if (gtext.toLowerCase().indexOf(q) !== -1) {
+          add({ moduleId: 'manifestation', kind: 'goal', id: g.id, title: '✨ ' + g.title, where: '显化目标', snippet: globalSearchSnippet(gtext, q) });
+        }
+        (g.records || []).forEach(function (r) {
+          const rtext = [r.content, r.signs, r.gratitude, r.date].join(' ');
+          if (rtext.toLowerCase().indexOf(q) === -1) return;
+          add({ moduleId: 'manifestation', kind: 'goalRecord', id: g.id, title: '✨ ' + g.title + ' · 显化记录', where: '显化记录 ' + (r.date || ''), snippet: globalSearchSnippet(rtext, q) });
+        });
+      });
+      return results;
+    }
+
+    function renderGlobalSearchResults(qRaw) {
+      const box = document.getElementById('globalSearchResults');
+      if (!box) return;
+      const q = String(qRaw || '').trim();
+      if (!q) {
+        globalSearchCache = [];
+        box.innerHTML = '<div style="font-size:12px;color:var(--text2);padding:8px 0">输入关键词：打卡目标、补剂、身体/化验、读书、购物、显化……</div>';
+        return;
+      }
+      const results = collectGlobalSearchResults(q);
+      globalSearchCache = results;
+      if (!results.length) {
+        box.innerHTML = '<div style="font-size:12px;color:var(--text2);padding:8px 0">没有找到与「' + escapeHtml(q) + '」相关的内容</div>';
+        return;
+      }
+      box.innerHTML = '<div style="font-size:11px;color:var(--text2);margin:2px 0 8px">找到 ' + results.length + ' 条' + (results.length > 60 ? '（显示前 60 条，可输入更具体的关键词）' : '') + '</div>' +
+        results.slice(0, 60).map(function (r, i) {
+          return `<button style="display:block;width:100%;text-align:left;padding:8px 10px;margin-bottom:6px;border:1px solid var(--card-border,#ffffff22);border-radius:10px;background:var(--card);color:var(--text);cursor:pointer" onclick="jumpToSearchResult(${i})">
+            <div style="font-size:13px;font-weight:600">${escapeHtml(r.title)}</div>
+            <div style="font-size:11px;color:var(--text2);margin-top:2px;line-height:1.5">${escapeHtml(r.where)}${r.snippet ? ' · ' + escapeHtml(r.snippet) : ''}</div>
+          </button>`;
+        }).join('');
+    }
+
+    function openGlobalSearch() {
+      const inp = document.getElementById('globalSearchInput');
+      if (inp) inp.value = '';
+      renderGlobalSearchResults('');
+      document.getElementById('searchOverlay').classList.add('show');
+      setTimeout(function () { if (inp) inp.focus(); }, 100);
+    }
+
+    function closeGlobalSearch(e) {
+      if (e && e.target !== document.getElementById('searchOverlay')) return;
+      document.getElementById('searchOverlay').classList.remove('show');
+    }
+
+    function jumpToSearchResult(i) {
+      const r = globalSearchCache[i];
+      if (!r) return;
+      closeGlobalSearch();
+      switchModule(r.moduleId);
+      if (r.kind === 'habit') {
+        setTimeout(function () {
+          const el = document.querySelector('.habit-card[data-module="' + r.moduleId + '"][data-id="' + r.id + '"]');
+          if (el) { el.scrollIntoView({ block: 'center' }); el.style.outline = '2px solid var(--primary)'; setTimeout(function () { el.style.outline = ''; }, 1800); }
+        }, 350);
+      } else if (r.kind === 'supplement') {
+        setTimeout(function () {
+          const el = document.querySelector('.supplement-item[data-id="' + r.id + '"]');
+          if (el) { el.scrollIntoView({ block: 'center' }); el.style.outline = '2px solid var(--primary)'; setTimeout(function () { el.style.outline = ''; }, 1800); }
+        }, 350);
+      }
+    }
 
     function showAppAlert(msg) {
       const text = document.getElementById('appAlertText');
@@ -8179,7 +8311,7 @@
       'calendarOverlay', 'manifestRecordOverlay', 'diagOverlay', 'bodyOverlay',
       'readingOverlay', 'suppDetailOverlay', 'reminderOverlay', 'pinOverlay',
       'navMoreOverlay', 'headerMenuOverlay', 'personalizeOverlay',
-      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay', 'labOverlay', 'appAlertOverlay', 'ingredientOverlay', 'appConfirmOverlay'
+      'achievementsOverlay', 'lockOverlay', 'onboardOverlay', 'setLogOverlay', 'labOverlay', 'appAlertOverlay', 'ingredientOverlay', 'appConfirmOverlay', 'searchOverlay'
     ];
 
     function getVisibleOverlay() {

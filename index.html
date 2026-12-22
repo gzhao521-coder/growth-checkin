@@ -145,6 +145,7 @@
       </div>
       <div class="header-menu-grid">
         <button class="header-menu-item" onclick="closeHeaderMenu(); openOnboarding(1)"><span class="header-menu-icon">🧭</span><span>新手引导</span></button>
+        <button class="header-menu-item" onclick="closeHeaderMenu(); openGlobalSearch()"><span class="header-menu-icon">🔍</span><span>搜索</span></button>
         <button class="header-menu-item" onclick="closeHeaderMenu(); forceRefresh()"><span class="header-menu-icon">🔄</span><span>刷新</span></button>
         <button class="header-menu-item" onclick="closeHeaderMenu(); toggleBgMotion()"><span class="header-menu-icon">🌌</span><span id="bgMotionLabel">背景动态</span></button>
         <button class="header-menu-item" onclick="closeHeaderMenu(); openPersonalizeModal()"><span class="header-menu-icon">🎨</span><span>个性化</span></button>
@@ -888,6 +889,21 @@
       <div class="modal-actions">
         <button class="btn-secondary" onclick="resolveAppConfirm(false)">取消</button>
         <button class="btn-primary" id="appConfirmOk" onclick="resolveAppConfirm(true)">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全站搜索 -->
+  <div class="overlay" id="searchOverlay" onclick="closeGlobalSearch(event)">
+    <div class="modal" role="dialog" aria-modal="true" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3>🔍 全站搜索</h3>
+        <button class="close" aria-label="关闭" onclick="closeGlobalSearch()">&times;</button>
+      </div>
+      <input type="search" id="globalSearchInput" placeholder="搜打卡、备注、补剂、身体、化验、读书、购物、显化…" oninput="renderGlobalSearchResults(this.value)" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--card-border,#ffffff22);background:var(--card);color:var(--text);font-size:14px;margin-bottom:8px">
+      <div id="globalSearchResults" style="max-height:58vh;overflow-y:auto"></div>
+      <div class="modal-actions">
+        <button class="btn-primary" onclick="closeGlobalSearch()">关闭</button>
       </div>
     </div>
   </div>
