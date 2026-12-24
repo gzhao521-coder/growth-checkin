@@ -76,7 +76,7 @@
 
     const LS_KEY = 'myCheckinApp_v10';
     // 单一版本号来源：诊断信息、备份 payload、sw.js 的 CACHE_NAME 都应对齐这里
-    const APP_VERSION = 'v146';
+    const APP_VERSION = 'v147';
     const CURRENT_SCHEMA_VERSION = 3;
     // 存储安全状态。必须在 `let data = loadData();` 之前初始化：
     // loadData / saveData / validateAndRepairData 都会用到它们，放在后面会踩暂时性死区（TDZ）直接报错。
@@ -114,8 +114,8 @@
     // v17：停用 #20 X5 TEST FORCE——吃完了暂不回购（active:false，记录/库存保留，可一键重新开始）；
     //     停用后不再计入今日进度、矿物质汇总与相互作用提醒
     // v18：#11 老精氨酸停用（改用 VITAS 瓜氨酸＋精氨酸粉 #23，运动前30–60分钟）；
-    //     #3 重新启用并换成「米当卡 甜菜根粉」（1条5g，早餐后 8:30）；两个新品都按标签/实测录入
-    const SUPPLEMENT_LIST_VERSION = 18;
+    //     #3 重新启用并换成「米当卡 甜菜根粉」（1条5g，运动前30–60分钟，与 VITAS 精氨酸粉同时间）；两个新品都按标签/实测录入
+    const SUPPLEMENT_LIST_VERSION = 19;
     // 身体记录里"测量值"字段名。必须在这里声明：bodyRecordHasData() 会在启动时
     // （validateAndRepairData）被调用，若此常量声明在 `let data = loadData();` 之后
     // 就会踩暂时性死区，导致整个应用启动报错。
@@ -726,7 +726,7 @@
       return [
         { id: 1, name: 'Healthy Care CoQ10 300mg', icon: '❤️', dosage: '1粒（300mg）', time: '早餐后（8:30）', timeSlot: 'morning', taken: false, stock: null, stockTotal: null, stockUnit: '粒', lowStockThreshold: 10, tags: ['含大豆'], note: 'Healthy Care Australia · Ultra Strength Coenzyme Q10。每粒 Ubidecarenone（辅酶Q10）300mg，规格 60粒。厂家建议：成人每日1粒，随餐服用。脂溶性，随餐（含脂肪）吸收更佳；避免晚上服用以免影响睡眠。', warning: '【标签提示】正在接受抗凝治疗者需先咨询医生。含大豆成分，过敏者注意。' },
         { id: 2, name: '水解增肌粉', icon: '💪', dosage: '1勺', time: '运动后30分钟内', timeSlot: 'workout', taken: false, active: false, stock: null, stockTotal: null, stockUnit: '克', lowStockThreshold: 10, note: '运动后30分钟内服用；无训练日改为早餐后，与其他产品错开时间。', warning: '过量增加肾脏负担' },
-        { id: 3, name: '米当卡 甜菜根粉', icon: '🍠', dosage: '1条（5g）', time: '早餐后（8:30）', timeSlot: 'morning', taken: false, active: true, stock: null, stockTotal: null, stockUnit: '条', lowStockThreshold: 10, tags: ['甜菜根', '硝酸盐'], note: '米当卡 MIDANGKA 甜菜根粉（BEET ROOT POWDER，固体饮料）。配料：红甜菜根粉。规格 90g＝5g×18条。每100g：能量1369kJ、蛋白质7.2g、脂肪0g、碳水68.6g、膳食纤维10.1–10.3g、钠980mg；另标注每100g含叶酸136µg、钾2300mg、钙90mg、铁4.0mg。每1条（5g）约：能量16kcal、碳水3.4g、膳食纤维0.5g、钠49mg、钾115mg、叶酸6.8µg、铁0.2mg。网上第三方数据：硝酸盐≈115mg/条（以NO3-计）。先从每天1条开始（约115mg硝酸盐；研究常用250–600mg/天）。', warning: '【标签提示】本品含钾高（每100g 钾2300mg），血压低、心脏病人群不建议食用；服保钾利尿剂/ACEI/ARB 或肾功能异常者注意钾。含硝酸盐，与 #17 他达拉非、#23 精氨酸同用可能叠加降压，出现头晕请停；尿液变红是甜菜红素，属正常。固体饮料，非保健食品。' },
+        { id: 3, name: '米当卡 甜菜根粉', icon: '🍠', dosage: '1条（5g）', time: '运动前30–60分钟', timeSlot: 'workout', taken: false, active: true, stock: null, stockTotal: null, stockUnit: '条', lowStockThreshold: 10, tags: ['甜菜根', '硝酸盐'], note: '米当卡 MIDANGKA 甜菜根粉（BEET ROOT POWDER，固体饮料）。配料：红甜菜根粉。规格 90g＝5g×18条。每100g：能量1369kJ、蛋白质7.2g、脂肪0g、碳水68.6g、膳食纤维10.1–10.3g、钠980mg；另标注每100g含叶酸136µg、钾2300mg、钙90mg、铁4.0mg。每1条（5g）约：能量16kcal、碳水3.4g、膳食纤维0.5g、钠49mg、钾115mg、叶酸6.8µg、铁0.2mg。网上第三方数据：硝酸盐≈115mg/条（以NO3-计）。先从每天1条开始（约115mg硝酸盐；研究常用250–600mg/天）。', warning: '【标签提示】本品含钾高（每100g 钾2300mg），血压低、心脏病人群不建议食用；服保钾利尿剂/ACEI/ARB 或肾功能异常者注意钾。含硝酸盐，与 #17 他达拉非、#23 精氨酸同用可能叠加降压，出现头晕请停；尿液变红是甜菜红素，属正常。固体饮料，非保健食品。' },
         { id: 4, name: 'FitnessLabs 番茄红素 20mg', icon: '🍅', dosage: '2粒（20mg）', time: '晚餐后（19:30）', timeSlot: 'evening', taken: false, stock: null, stockTotal: null, stockUnit: '粒', lowStockThreshold: 10, tags: ['番茄红素', '脂溶性'], note: 'FitnessLabs 番茄红素软胶囊（Lycopene）。每份2粒含：番茄红素 20mg（来自番茄提取物 Tomato Extract (fruit)）。规格 2粒/份 × 30份＝60粒。标签建议成人每次2粒、每日2次随餐；本项按每天2粒（20mg）服用，是标签上限的一半。配料：葵花籽油、明胶、植物甘油等（照片反光，其余辅料看不全）。番茄红素是脂溶性的，随晚餐吸收更好。', warning: '【标签提示】孕期、哺乳期、正在服药或有基础疾病者，使用前请咨询医生；出现不适请停用并就医。本品含明胶（非素食）。' },
         { id: 5, name: 'VORSE 吡啶甲酸锌+甘氨酸镁', icon: '⚡', dosage: '1片（隔天1片）', time: '睡前一小时（21:00 · 隔天）', timeSlot: 'evening', taken: false, stock: null, stockTotal: null, stockUnit: '片', lowStockThreshold: 10, zincMg: 26, magnesiumMg: 118, cycleEnabled: true, cycleTakeDays: 1, cycleStopDays: 1, cycleStart: '2026-01-01', tags: ['隔天服用'], note: 'VORSE Zinc Picolinate。每片：吡啶甲酸锌 125mg（≈元素锌 26mg）、甘氨酸镁 834mg（≈元素镁 118mg），片重1700mg。规格 30片/瓶。批号 E260530，有效期至 2029-05-27，香港制造。为把每天的元素锌控制在 40mg 以内，本项**隔天**服用（A 日，奇数日）：吃到本项的那天锌 26mg；#10（锌 11mg）安排在另一天（B 日，偶数日），两项不会同一天吃。卡片上会显示今天该吃还是停服。', warning: '【标签提示】锌的每日可耐受最高摄入量约 40mg 元素锌，切勿超量；长期过量补锌可能导致铜缺乏。建议随餐服用。' },
         { id: 6, name: 'MOOSRLE 肌酸软糖（芒果）', icon: '🍬', dosage: '2粒（肌酸3g）', time: '早餐后（8:30）', timeSlot: 'morning', taken: false, stock: null, stockTotal: null, stockUnit: '粒', lowStockThreshold: 10, tags: ['运动营养'], note: 'MOOSRLE 肌酸软糖，芒果味。每粒5g，其中一水肌酸 1.5g（每粒能量49kJ、碳水2.9g、钠0mg）。规格 净含量300g＝60粒；每天 2 粒 ≈ 肌酸 3g。配料含麦芽糖醇液、异麦芽酮糖醇（代糖）等。', warning: '【标签提示】代糖含量较高，过量食用可能引起肠胃胀气或腹泻。肌酸会把水分带入肌肉细胞，服用期间请保证充足饮水。肾脏功能不全者请先咨询医生。' },
@@ -5824,7 +5824,7 @@
           </div>
         `}
 
-        <div class="sleep-supp-note">💊 补剂照常：肌酸软糖每天 2 粒早餐后；甜菜根粉每天 1 条早餐后；VITAS 训练前 30–60 分钟；其他见补剂明细。</div>
+        <div class="sleep-supp-note">💊 补剂照常：肌酸软糖每天 2 粒早餐后；甜菜根粉每天 1 条运动前30–60分钟（和 VITAS 精氨酸粉同一时段）；VITAS 训练前 30–60 分钟；其他见补剂明细。</div>
 
         <div class="sleep-quick-nav">
           <button class="sleep-quick-btn ${dateStr === yesterdayStr ? 'active' : ''}" onclick="setSleepDate('${yesterdayStr}')">昨天</button>
